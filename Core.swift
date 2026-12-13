@@ -92,8 +92,19 @@ func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
 func address(_ phrase: String) -> String? {
   guard
     let prefix = phrase.range(
-      of: #"^(?:(?:hey[ ,]+)?evie|hey[ ,]+eevee)\b[ ,.!?:]*"#,
+      of: #"^(?:evie|(?:hey|ok(?:ay)?)[ ,]+(?:evie|eevee|e[ .]*v))\b[ ,.!?:…–—-]*"#,
       options: [.regularExpression, .caseInsensitive])
   else { return nil }
   return String(phrase[prefix.upperBound...])
+}
+
+// Only use alternate transcripts for an isolated greeting, never to infer a command.
+func wakeCommand(_ candidates: [String]) -> String? {
+  guard let first = candidates.first else { return nil }
+  if let command = address(first) { return command }
+  let words = first.lowercased().split { !$0.isLetter }
+  guard words.count == 2, words.first == "hey",
+    candidates.dropFirst().prefix(2).contains(where: { address($0) == "" })
+  else { return nil }
+  return ""
 }
