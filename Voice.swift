@@ -21,6 +21,42 @@ import Speech
   private var player: AVAudioPlayerNode?
   private var pending = 0
   private var synthesisEnded = false
+  private var chunks: [String] = []
+  private var waitingForText = false
+  private var rendering = false
+  private var sentences = SentenceQueue()
+  private var replyID: UUID?
+  @Published var followUp = false
+
+  func cancelReply() {
+    replyID = nil
+    if rendering {
+      if enabled && authorized { listen() } else { stop() }
+    }
+  }
+
+  func prepareReply() -> UUID {
+    cancelReply()
+    let id = UUID()
+    replyID = id
+    sentences = SentenceQueue()
+    return id
+  }
+
+  func updateReply(_ id: UUID?, text: String, final: Bool, spoken: Bool) {
+    guard let id, id == replyID else { return }
+    let updates = sentences.consume(text, final: final)
+    if !rendering && !updates.isEmpty {
+      beginPlayback(armAfter: false)
+    }
+    chunks.append(contentsOf: updates)
+    waitingForText = !final
+    if final {
+      replyID = nil
+      resumeArmed = spoken && followUp && enabled && authorized
+    }
+    if rendering && synthesisEnded { finishIfDrained() }
+  }
   private let engine = AVAudioEngine()
   private var recognition: SFSpeechRecognitionTask?
   private var generation = 0
@@ -68,11 +104,16 @@ import Speech
   func stop(_ message: String = "Mic off") {
     pause()
     endCheck()
+    replyID = nil
     authorized = false
     enabled = false
     state = message
   }
   private func pause() {
+    if rendering { replyID = nil }
+    rendering = false
+    waitingForText = false
+    chunks.removeAll()
     generation += 1
     synth.stopSpeaking(at: .immediate)
     player?.removeTap(onBus: 0)
@@ -237,11 +278,23 @@ import Speech
   }
 
   func speak(_ text: String, armAfter: Bool = false) {
+    replyID = nil
+    beginPlayback(armAfter: armAfter)
+    render(text)
+  }
+
+  private func beginPlayback(armAfter: Bool) {
     pause()
+    rendering = true
+    synthesisEnded = true
     resumeArmed = armAfter
     // A cancelled permission request must not turn into a restart after playback.
     if !authorized { enabled = false }
     state = "Speaking · mic paused"
+  }
+
+  private func render(_ text: String) {
+    synthesisEnded = false
     let token = generation
     synth.write(utterance(text)) { @Sendable [weak self] audio in
       let pcm = audio as? AVAudioPCMBuffer
@@ -310,7 +363,8 @@ import Speech
   }
 
   private func finishIfDrained() {
-    if synthesisEnded && pending == 0 { finishSpeech() }
+    guard synthesisEnded && pending == 0 else { return }
+    if !chunks.isEmpty { render(chunks.removeFirst()) } else if !waitingForText { finishSpeech() }
   }
 
   private func finishSpeech() {

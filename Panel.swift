@@ -131,14 +131,17 @@ struct Panel: View {
         }.buttonStyle(.borderless)
         if voice.enabled {
           HStack {
-            Button("Ask now") { voice.askNow() }
-              .disabled(!c.input.isEmpty || c.review)
+            Button(voice.state.hasPrefix("Speaking") || c.job != nil ? "Interrupt" : "Ask now") {
+              c.interrupt()
+            }
+            .disabled(!c.input.isEmpty || c.review)
             Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
               if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
             }
             Spacer()
             Text(c.audible ? "Say “Hey Evie”" : "Replies muted").foregroundStyle(.secondary)
           }
+          Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp).font(.callout)
           if let check = voice.wakeCheck {
             Text(check).font(.callout).foregroundStyle(peach).lineLimit(2)
           }
