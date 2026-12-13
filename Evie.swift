@@ -67,7 +67,13 @@ import SwiftUI
     }
   }
   func dismissOffer(mute: Bool = false) {
-    if mute, let app = offeredCheckpoint?.app { offerPolicy.mute(app) }
+    if let note = offeredCheckpoint {
+      if mute, let app = note.app {
+        offerPolicy.mute(app)
+      } else if !mute && checkedCheckpoint == nil {
+        offerPolicy.deferCheckpoint(note.id, now: Date())
+      }
+    }
     clearOffer()
   }
   func readOffer(frontmost: String?) {

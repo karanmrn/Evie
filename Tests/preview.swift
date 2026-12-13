@@ -26,6 +26,19 @@ import Foundation
     precondition(pick([linked(-1), candidate]) == nil)
     precondition(pick([linked(31 * 86400)]) == nil)
     precondition(pick([linked(7200), candidate]) == candidate)
+    var quiet = policy
+    let later = now.addingTimeInterval(4 * 3600)
+    quiet.deferCheckpoint(candidate.id, now: now)
+    precondition(
+      quiet.candidate(
+        app: "editor", notes: [linked(7200), candidate], now: later.addingTimeInterval(-1)) == nil)
+    precondition(quiet.candidate(app: "editor", notes: [candidate], now: later) == candidate)
+    quiet.deferCheckpoint(candidate.id, now: later)
+    let nextDay = later.addingTimeInterval(86400)
+    precondition(quiet.candidate(app: "editor", notes: [candidate], now: nextDay) == nil)
+    let newer = linked(60)
+    precondition(quiet.candidate(app: "editor", notes: [candidate, newer], now: nextDay) == newer)
+    precondition(policy.candidate(app: "editor", notes: [candidate], now: nextDay) == candidate)
     var muted = policy
     muted.mute("editor")
     precondition(muted.candidate(app: "editor", notes: [candidate], now: now) == nil)

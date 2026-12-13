@@ -4,12 +4,18 @@ import Foundation
 // work to make an older note pass the age filter.
 struct CheckpointOffers {
   private var muted: Set<String> = []
+  // Session-only feedback. Never retain checkpoint bodies or infer intent from inactivity.
+  private var deferredUntil: [UUID: Date] = [:]
+  mutating func deferCheckpoint(_ id: UUID, now: Date) {
+    deferredUntil[id] = deferredUntil[id] == nil ? now.addingTimeInterval(4 * 3600) : .distantFuture
+  }
   mutating func mute(_ app: String) { muted.insert(app) }
   func candidate(app: String, notes: [Note], now: Date) -> Note? {
     guard !app.isEmpty, !muted.contains(app),
       let note = notes.lazy.filter({ $0.app == app && $0.text.hasPrefix("Checkpoint: ") })
         .max(by: { $0.date < $1.date })
     else { return nil }
+    if let until = deferredUntil[note.id], now < until { return nil }
     let age = now.timeIntervalSince(note.date)
     guard (1800...2_592_000).contains(age), note.text.utf8.count <= 2048,
       !note.text.dropFirst(12).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
