@@ -1,0 +1,142 @@
+import CFNetwork
+import Foundation
+
+enum Ollama {
+  static func models() async throws -> [String] {
+    let request = URLRequest(url: endpoint.appendingPathComponent("api/tags"))
+    let result: Tags = try await send(request, timeout: 5)
+    return result.models.compactMap { model in
+      guard !model.name.isEmpty, !isCloud(model.name),
+        model.remoteHost?.isEmpty != false, model.remoteModel?.isEmpty != false
+      else { return nil }
+      return model.name
+    }
+  }
+
+  static func ask(_ prompt: String, model: String) async throws -> String {
+    try Task.checkCancellation()
+    let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { throw Failure.missingModel }
+    guard !isCloud(name) else { throw Failure.cloudModel }
+    let installed = try await models()
+    guard installed.contains(name) else { throw Failure.missingModel }
+
+    var request = URLRequest(url: endpoint.appendingPathComponent("api/generate"))
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = try JSONEncoder().encode(Generation(model: name, prompt: prompt))
+    let result: Answer = try await send(request, timeout: 15)
+    return result.response
+  }
+
+  private static let endpoint = URL(string: "http://127.0.0.1:11434")!
+
+  private static func isCloud(_ model: String) -> Bool {
+    // A registry prefix may contain a port; only inspect the final name and tag.
+    let nameAndTag = model.lowercased().split(separator: "/").last ?? ""
+    let parts = nameAndTag.split(separator: ":", maxSplits: 1)
+    return parts.first?.hasSuffix("-cloud") == true
+      || parts.last?.hasSuffix("-cloud") == true
+      || (parts.count == 2 && parts.last == "cloud")
+  }
+
+  private static func send<Response: Decodable>(
+    _ request: URLRequest, timeout: TimeInterval
+  ) async throws -> Response {
+    try Task.checkCancellation()
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = timeout
+    configuration.timeoutIntervalForResource = timeout
+    configuration.connectionProxyDictionary = [
+      kCFNetworkProxiesHTTPEnable as String: 0,
+      kCFNetworkProxiesHTTPSEnable as String: 0,
+      kCFNetworkProxiesSOCKSEnable as String: 0,
+      kCFNetworkProxiesProxyAutoConfigEnable as String: 0,
+      kCFNetworkProxiesProxyAutoDiscoveryEnable as String: 0,
+    ]
+    configuration.httpShouldSetCookies = false
+    configuration.httpCookieStorage = nil
+    configuration.urlCredentialStorage = nil
+    configuration.urlCache = nil
+    let session = URLSession(
+      configuration: configuration, delegate: DirectOnly(), delegateQueue: nil)
+    defer { session.finishTasksAndInvalidate() }
+
+    let data: Data
+    let response: URLResponse
+    do {
+      (data, response) = try await session.data(for: request)
+    } catch let error as URLError {
+      try Task.checkCancellation()
+      switch error.code {
+      case .cancelled: throw CancellationError()
+      case .timedOut: throw Failure.timeout
+      default: throw Failure.connection(error.code)
+      }
+    }
+    try Task.checkCancellation()
+    guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
+    if (300..<400).contains(http.statusCode) { throw Failure.redirect }
+    guard (200..<300).contains(http.statusCode) else { throw Failure.httpStatus(http.statusCode) }
+    do {
+      return try JSONDecoder().decode(Response.self, from: data)
+    } catch {
+      throw Failure.invalidResponse
+    }
+  }
+
+  private final class DirectOnly: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+      _ session: URLSession, task: URLSessionTask,
+      willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+      completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+      completionHandler(nil)
+    }
+  }
+
+  private struct Tags: Decodable {
+    struct Model: Decodable {
+      let name: String
+      let remoteHost: String?
+      let remoteModel: String?
+
+      enum CodingKeys: String, CodingKey {
+        case name
+        case remoteHost = "remote_host"
+        case remoteModel = "remote_model"
+      }
+    }
+
+    let models: [Model]
+  }
+
+  private struct Generation: Encodable {
+    let model: String
+    let prompt: String
+    let stream = false
+  }
+
+  private struct Answer: Decodable {
+    let response: String
+  }
+
+  private enum Failure: LocalizedError {
+    case missingModel, cloudModel, timeout, redirect, invalidResponse
+    case connection(URLError.Code)
+    case httpStatus(Int)
+
+    var errorDescription: String? {
+      switch self {
+      case .missingModel: "Choose a local Ollama model first."
+      case .cloudModel: "Ollama cloud models are not supported."
+      case .timeout: "The local Ollama request timed out."
+      case .redirect: "The local Ollama server returned a redirect, which was blocked."
+      case .invalidResponse: "The local Ollama server returned an invalid response."
+      case .connection(let code):
+        "Could not reach Ollama at 127.0.0.1:11434 (network error \(code.rawValue))."
+      case .httpStatus(let status): "The local Ollama server returned HTTP \(status)."
+      }
+    }
+  }
+}

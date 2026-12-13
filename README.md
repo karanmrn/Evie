@@ -1,6 +1,16 @@
 # Evie · local 0.1 preview
 
-Evie is a macOS menu-bar preview for saving and finding short decision notes. It also has optional app reminders, speech recognition, and local model answers. There is no installer or public release.
+Evie is a macOS menu-bar preview for saving and finding short decision notes. It also has optional app reminders, speech recognition, and local model answers. Apple Silicon · macOS 26+. This is a local preview, not a notarized distribution.
+
+## Install and try it
+
+Quit any previous Evie. Build locally with `bash ci/verify.sh && bash ci/package.sh`, open `.build/Evie.dmg`, drag Evie into Applications, and launch it. Look for the waveform in your menu bar.
+
+1. Choose Apple Intelligence if available. Alternatively start a trusted local Ollama server with a downloaded model, click Find Ollama models and select it. Click Open Evie. Reopen setup with the gear.
+2. Type `checkpoint Atlas: test offline sync next` and press Return. Restart, type `resume Atlas` and see up to three dated checkpoints. No AI required. Voice saves are drafts; private resume requires typing.
+3. Read region stops listening, speech and reminders. Drag over text, then reopen the panel. Review the OCR excerpt (first 3,000 characters) before clicking Explain, or discard it. May require Screen Recording permission. Capture uses a temporary image with best-effort cleanup, not continuous screen access. Avoid sensitive content.
+
+See [research notes](RESEARCH.md) for prior art and licenses.
 
 ## Developer setup
 
@@ -27,15 +37,15 @@ Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the 
 ## Limitations
 
 - Recall uses case-insensitive word matching, not semantic search. It is not a guarantee of relevance or current validity.
-- App reminders are off at launch. If enabled, they use the active app's bundle identifier, not project or screen content. Select Link next save to associate a note; after 90 days, activating that app can show a quiet hint. At most one new hint is shown per hour per process. Don't suggest again writes a muted marker; Read here displays the note. No screen capture is used.
+- App reminders are off at launch. If enabled, they use the active app's bundle identifier, not project or screen content. Select Link next save to associate a note; after 90 days, activating that app can show a quiet hint. At most one new hint is shown per hour per process. Don't suggest again writes a muted marker; Read here displays the note. Reminders do not capture your screen.
 - Optional voice requires Speech and Microphone permission and available US English on-device recognition. While enabled it transcribes ambient speech locally; it is not a dedicated wake-word detector or speaker authentication. Say “Hey Evie, recall Atlas” in a fresh utterance, or say “Evie” then speak within seven seconds. Open the panel and use Show notes for spoken recall results. Spoken saves are drafts requiring explicit confirmation. Recognition can mishear, miss speech during restarts, or stop on errors; check its status and type instead if unavailable. There is no automatic audio archive.
-- Other questions use Apple's on-device Foundation Models only when available. The model receives no vault or screen context. Use Stop all before switching speakers or sharing your Mac. Optional spoken answers pause listening rather than providing full duplex. There is no cloud connector, unattended action, or remote worker in this preview.
+- Apple Foundation Models supports bounded typed follow-ups when available. Ollama requests are single-turn at 127.0.0.1:11434. Evie filters known cloud models but cannot control server-side forwarding or logs. Models receive prompts and approved OCR text, not automatic vault access. Use Stop all before switching speakers or sharing your Mac. Optional spoken answers pause listening rather than providing full duplex. There is no cloud connector, unattended action, or remote worker in this preview.
 
 ## Manual launch smoke tests
 
 These require a person at a Mac; the automated Core tests do not launch the app or verify its UI. Use synthetic notes, and leave the microphone disabled for the basic checks.
 
-1. Quit any existing instance, run `make run`, and confirm the Evie menu-bar item opens a panel showing **Mic off** and app reminders off.
+1. Quit any existing instance, run `make run`, and confirm the Evie menu-bar item opens setup on first use. Click Open Evie and check for **Mic off** and app reminders off.
 2. Save the synthetic Atlas note from the quick start. Confirm **Saved on this Mac.** Quit, reopen the built app, and recall Atlas. Confirm the original text appears; type `recall bananas` and confirm no match.
 3. Use Hide notes and Show notes, then delete the synthetic note and confirm deletion. Quit and reopen; confirm the note no longer appears. Check that Stop all returns the panel to its paused state and turns off app reminders.
 4. Optional reminder check: enable app reminders, activate an app, confirm its identifier in Evie and select Link next save. Save a synthetic note. Backdate only that test note's ISO timestamp by six months, use Refresh, then reactivate the app and check the hint. Choose Don't suggest again, restart, re-enable reminders and verify the hint stays dismissed. Never change system time.
