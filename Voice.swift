@@ -290,10 +290,15 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
 
   #if DRAFT_REPLAY
     private(set) var replayRequest: SFSpeechAudioBufferRecognitionRequest?
-    func beginReplay(draft: Bool) {
+    var replayOutput: SpeechBufferCallback?
+    func beginReplay(draft: Bool, armed: Bool = false) {
       enabled = true
       authorized = true
-      listen(draft: draft)
+      listen(armed: armed, draft: draft)
+    }
+    func appendReplay(_ buffer: AVAudioPCMBuffer) {
+      replayRequest?.append(buffer)
+      meter(buffer, token: generation)
     }
   #endif
 
@@ -656,7 +661,12 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     if let writeSpeech {
       writeSpeech(line, callback)
     } else {
-      synth.write(line, toBufferCallback: callback)
+      #if DRAFT_REPLAY
+        // Never forward replay synthesis to the player.
+        if let replayOutput { synth.write(line, toBufferCallback: replayOutput) }
+      #else
+        synth.write(line, toBufferCallback: callback)
+      #endif
     }
   }
 
@@ -731,7 +741,12 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     let duration = Double(buffer.frameLength) / buffer.format.sampleRate
     DispatchQueue.main.async { [weak self] in
       guard let self, self.generation == token else { return }
-      if self.installed, duration.isFinite, duration > 0,
+      #if DRAFT_REPLAY
+        let monitoring = self.replayRequest != nil
+      #else
+        let monitoring = self.installed
+      #endif
+      if monitoring, duration.isFinite, duration > 0,
         let event = self.activity.observe(rms: rms, for: .seconds(duration))
       {
         self.activeEnergy = event == .speechStarted
