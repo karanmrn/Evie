@@ -50,9 +50,11 @@ import Foundation
   @MainActor private static func checkPlayback(_ store: UserDefaults) async {
     var callbacks: [Voice.SpeechBufferCallback] = []
     var resumeArmed: [Bool] = []
-    let voice = Voice(defaults: store, writeSpeech: { _, callback in
-      callbacks.append(callback)
-    }, onPlaybackFinished: { resumeArmed.append($0) })
+    let voice = Voice(
+      defaults: store,
+      writeSpeech: { _, callback in
+        callbacks.append(callback)
+      }, onPlaybackFinished: { resumeArmed.append($0) })
     let end = AVAudioPCMBuffer(
       pcmFormat: AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!,
       frameCapacity: 1)!
@@ -67,7 +69,8 @@ import Foundation
     precondition(callbacks.count == 2)
     callbacks[0](end)
     await drainMainQueue()
-    precondition(resumeArmed.isEmpty && voice.state.hasPrefix("Speaking"),
+    precondition(
+      resumeArmed.isEmpty && voice.state.hasPrefix("Speaking"),
       "A cancelled synthesis callback must not finish the replacement")
 
     callbacks[1](end)
@@ -78,19 +81,19 @@ import Foundation
     }
     precondition(voice.state == "Mic off" && !voice.enabled)
 
-    // A wake acknowledgement explicitly asks to arm, independently of answer playback.
+    // A silent acknowledgement must not open an unexpected listening window.
     voice.speak("I'm here.", armAfter: true)
     precondition(callbacks.count == 3)
     callbacks[2](end)
     await drainMainQueue()
-    precondition(resumeArmed == [false, true])
+    precondition(resumeArmed == [false, false])
 
     voice.speak("Cancelled preview")
     precondition(callbacks.count == 4)
     voice.stop()
     callbacks[3](end)
     await drainMainQueue()
-    precondition(resumeArmed == [false, true] && voice.state == "Mic off")
+    precondition(resumeArmed == [false, false] && voice.state == "Mic off")
   }
 
   private static func drainMainQueue() async {

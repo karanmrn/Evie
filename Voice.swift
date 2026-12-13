@@ -354,7 +354,11 @@ import Speech
       }
     }
     let line = utterance(text)
-    if let writeSpeech { writeSpeech(line, callback) } else { synth.write(line, toBufferCallback: callback) }
+    if let writeSpeech {
+      writeSpeech(line, callback)
+    } else {
+      synth.write(line, toBufferCallback: callback)
+    }
   }
 
   nonisolated static func playable(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -410,7 +414,7 @@ import Speech
 
   private func finishSpeech() {
     // A terminal synthesis callback can arrive without any audio being played.
-    let armed = resumeArmed || (playedAudio && optionalFollowUp && followUp)
+    let armed = playedAudio && (resumeArmed || (optionalFollowUp && followUp))
     onPlaybackFinished?(armed)
     if enabled, authorized {
       listen(armed: armed)
