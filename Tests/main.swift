@@ -154,7 +154,13 @@ for phrase in ["Hey Siri", "Hey, Siri play music", "Siri.", "Okay Siri", "Hello 
   precondition(voiceTurn(phrase, match: nil, armed: true) == nil)
   precondition(voiceTurn(phrase, match: nil, armed: false) == nil)
 }
+for revision in ["Hey—Siri, play music", "Hey – Siri", "Hey… Siri"] {
+  let match = wakeCommand([revision, "Hey Evie"], previousGreeting: true)
+  precondition(match == nil)
+  precondition(voiceTurn(revision, match: match, armed: true) == nil, revision)
+}
 precondition(voiceTurn("How does Siri work?", match: nil, armed: true) == "How does Siri work?")
+precondition(!addressedToSiri("Hey—Sirius"))
 precondition(voiceTurn("hey Evie", match: "", armed: true) == "")
 precondition(voiceTurn("Read the words Hey Siri", match: nil, armed: false) == nil)
 precondition(address("Hey, Eevee!") == "")
