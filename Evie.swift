@@ -17,8 +17,53 @@ import SwiftUI
   @Published var focusComposer = UUID()
   @Published var companionVisible = false
   var presence: PresenceController?
+  @Published private(set) var quickQuestion: String?
+  private var quickJob: Task<Void, Never>?
+
+  func beginQuick() -> Bool {
+    guard inquiry == nil, !review, !voice.dictating, !scanning, screenText.isEmpty,
+      job == nil, quickQuestion == nil
+    else { return false }
+    discovery?.cancel()
+    voice.stop()
+    audible = false
+    error = ""
+    quickQuestion = ""
+    return true
+  }
+
+  func sendQuick() {
+    guard quickQuestion != nil, job == nil, !voice.enabled, !voice.dictating, inquiry == nil,
+      !review, !scanning, screenText.isEmpty
+    else { return }
+    let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !question.isEmpty else { return }
+    quickQuestion = question
+    presence?.expandReply()
+    submit(question)
+    quickJob = job
+  }
+
+  func endQuick(expand: Bool) {
+    guard quickQuestion != nil else { return }
+    quickQuestion = nil
+    presence?.closeQuick()
+    if !expand, let quickJob, quickJob == job {
+      voice.stop()
+      interrupt()
+    }
+    quickJob = nil
+  }
+
+  func expandQuick(open: () -> Void) {
+    endQuick(expand: true)
+    setup = false
+    open()
+    focusComposer = UUID()
+  }
   func togglePresence(open: @escaping () -> Void) {
     if companionVisible {
+      endQuick(expand: false)
       presence?.hide()
       companionVisible = false
       return
@@ -26,15 +71,18 @@ import SwiftUI
     presence = PresenceController(
       open: { [weak self] in
         guard let self else { return }
-        // Invalidate even a prepared reply with no PCM yet.
-        voice.stop()
-        audible = false
-        if !scanning && screenText.isEmpty && inquiry == nil {
-          setup = false
-          revealed = false
+        guard beginQuick() else {
+          voice.stop()
+          audible = false
+          open()
+          return
         }
-        open()
-        focusComposer = UUID()
+        let view = QuickChat(c: self, expand: { [weak self] in self?.expandQuick(open: open) })
+        if presence?.present(view, dismiss: { [weak self] in self?.endQuick(expand: false) })
+          != true
+        {
+          expandQuick(open: open)
+        }
       }, hide: { [weak self] in self?.companionVisible = false })
     companionVisible = true
     presence?.show()
@@ -204,7 +252,7 @@ import SwiftUI
   @Published var scanning = false
   @Published var setup: Bool
   var discovery: Task<Void, Never>?
-  var job: Task<Void, Never>?
+  @Published var job: Task<Void, Never>?
   private var jobIsSpoken = false
   func choose(_ name: String) {
     halt()
@@ -307,7 +355,10 @@ import SwiftUI
   @Published private(set) var inputRevision = UUID()
 
   func interruptVoice(_ reason: VoiceInterruption) {
-    if reason == .systemSleep { inquiry = nil }
+    if reason == .systemSleep {
+      endQuick(expand: false)
+      inquiry = nil
+    }
     if reason == .microphoneChanged { inputRevision = UUID() }
     let pendingSpeech = job != nil && jobIsSpoken
     let voiceActive = voice.enabled || voice.dictating || voice.isSpeaking || pendingSpeech
@@ -502,7 +553,7 @@ import SwiftUI
       : (isolated || previousJob != nil || (studioChat && !spoken)
         ? line : (context?.prompt(line, model: backend) ?? line))
     jobIsSpoken = spoken
-    let speechID = audible && !isolated ? voice.prepareReply() : nil
+    let speechID = audible && !isolated && quickQuestion == nil ? voice.prepareReply() : nil
     if useCalculator, !isolated, let answer = localCalculation(line) {
       // The native model did not see this turn. Replace any stale session with
       // the same bounded handoff used for a local server's next question.
@@ -590,6 +641,7 @@ import SwiftUI
     }
   }
   func halt() {
+    endQuick(expand: false)
     clearThread()
     companionVisible = false
     presence?.hide()

@@ -114,6 +114,32 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     let erased = fresh()
     erased.startHistory()
     precondition(erased.turns.isEmpty)
+    let quick = fresh()
+    quick.input = "Keep this draft"
+    quick.audible = true
+    quick.voice.enabled = true
+    precondition(quick.beginQuick() && !quick.audible && !quick.voice.enabled)
+    precondition(quick.quickQuestion == "" && quick.input == "Keep this draft")
+    quick.sendQuick()
+    await quick.job?.value
+    precondition(quick.turns.last?.question == "Keep this draft" && quick.reply == "Local answer")
+    quick.input = "Follow-up"
+    quick.sendQuick()
+    let pendingQuick = quick.job!
+    quick.endQuick(expand: true)
+    await pendingQuick.value
+    precondition(!pendingQuick.isCancelled && quick.turns.count == 2 && quick.quickQuestion == nil)
+    precondition(quick.beginQuick())
+    quick.input = "Cancel me"
+    quick.sendQuick()
+    let abandoned = quick.job!
+    quick.endQuick(expand: false)
+    await abandoned.value
+    precondition(abandoned.isCancelled && quick.turns.count == 2 && quick.job == nil)
+    quick.review = true
+    precondition(!quick.beginQuick())
+    quick.halt()
+    precondition(quick.quickQuestion == nil)
     var prompts: [String] = []
     let chat = Companion(
       vault: Vault(root: root), defaults: defaults,

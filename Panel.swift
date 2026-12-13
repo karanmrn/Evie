@@ -336,6 +336,83 @@ struct CalibrationSheet: View {
   }
 }
 
+struct QuickChat: View {
+  @ObservedObject var c: Companion
+  let expand: () -> Void
+  @FocusState private var typing: Bool
+  private var model: String {
+    if c.backend.isEmpty { return "Apple Intelligence" }
+    return c.backend.components(separatedBy: "/").last ?? c.backend
+  }
+
+  var body: some View {
+    let question = c.quickQuestion ?? ""
+    VStack(spacing: 10) {
+      HStack(spacing: 7) {
+        PresenceMark().accessibilityHidden(true)
+        Text("Evie").font(.system(size: 19, weight: .medium, design: .serif))
+        Text(c.savingChat ? "Saved · " + model : model)
+          .lineLimit(1).font(.caption).foregroundStyle(.secondary).help(c.backend)
+        Spacer()
+        Button(action: expand) {
+          Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28)
+        }.help("Open in Evie").accessibilityLabel("Open in Evie")
+        Button {
+          c.endQuick(expand: false)
+        } label: {
+          Image(systemName: "xmark").frame(width: 28, height: 28)
+        }.keyboardShortcut(.cancelAction).help("Close and stop this reply").accessibilityLabel(
+          "Close quick chat")
+      }
+      if !question.isEmpty {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            Text(question).font(.callout).foregroundStyle(peach).lineLimit(3)
+            Text(c.error.isEmpty ? c.reply : c.error).lineSpacing(3).textSelection(.enabled)
+            if c.revealed || !c.questionMatches.isEmpty {
+              Button("Review notes in Evie", action: expand).foregroundStyle(peach)
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+        }.defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
+          .frame(height: 188)
+      }
+      HStack(spacing: 8) {
+        TextField(question.isEmpty ? "Ask quietly…" : "Ask a follow-up…", text: $c.input)
+          .textFieldStyle(.plain).font(.system(size: 15)).focused($typing)
+          .onSubmit { c.sendQuick() }
+        if c.job != nil {
+          Button {
+            c.interrupt()
+          } label: {
+            Image(systemName: "stop.fill").frame(width: 30, height: 30).background(
+              peach, in: Circle()
+            ).foregroundStyle(dusk)
+          }.accessibilityLabel("Stop reply")
+        } else {
+          Button {
+            c.sendQuick()
+          } label: {
+            Image(systemName: "arrow.up").font(.headline).frame(width: 30, height: 30).background(
+              peach, in: Circle()
+            ).foregroundStyle(dusk)
+          }.disabled(c.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("Send")
+        }
+      }.padding(.leading, 14).padding(.trailing, 7).frame(height: 44).background(
+        .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }.buttonStyle(.plain).padding(.horizontal, 12).frame(
+      width: 384, height: question.isEmpty ? 112 : 310
+    )
+    .background(
+      LinearGradient(
+        colors: [Color(red: 0.18, green: 0.13, blue: 0.21), dusk], startPoint: .topLeading,
+        endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 21)
+    )
+    .overlay(RoundedRectangle(cornerRadius: 21).strokeBorder(.white.opacity(0.15)))
+    .environment(\.colorScheme, .dark).tint(peach).onAppear { typing = true }
+  }
+}
+
 struct Panel: View {
   @State private var calibrating = false
   @State private var confirmHistory = false
