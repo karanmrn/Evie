@@ -37,6 +37,16 @@ struct PresenceMark: View {
 enum PresencePlacement {
   static let side: CGFloat = 40
 
+  static func quickFrame(at mark: CGRect, within visible: CGRect, expanded: Bool) -> CGRect? {
+    let width: CGFloat = 384
+    let height: CGFloat = expanded ? 310 : 112
+    guard visible.width >= width, visible.height >= 310 else { return nil }
+    let x = min(max(mark.minX, visible.minX), visible.maxX - width)
+    let y = mark.maxY - visible.minY >= 310 ? mark.maxY - height : mark.minY
+    return CGRect(
+      x: x, y: min(max(y, visible.minY), visible.maxY - height), width: width, height: height)
+  }
+
   static func frame(
     at cursor: CGPoint, displays: [(screen: CGRect, visible: CGRect)],
     current: CGRect? = nil
@@ -73,7 +83,60 @@ private final class PresenceView: NSHostingView<PresenceMark> {
   override func rightMouseDown(with event: NSEvent) { dismiss() }
 }
 
+private final class QuickPanel: NSPanel {
+  override var canBecomeKey: Bool { true }
+  var dismiss: (() -> Void)?
+  override func cancelOperation(_ sender: Any?) { dismiss?() }
+  override func resignKey() {
+    super.resignKey()
+    dismiss?()
+  }
+}
+
 @MainActor final class PresenceController {
+  private var quick: QuickPanel?
+  private var anchor = CGRect.zero
+  var quickVisible: Bool { quick != nil }
+
+  func present<Content: View>(_ content: Content, dismiss: @escaping () -> Void) -> Bool {
+    guard quick == nil, let panel, let bounds = panel.screen?.visibleFrame,
+      let frame = PresencePlacement.quickFrame(at: panel.frame, within: bounds, expanded: false)
+    else { return false }
+    anchor = panel.frame
+    let window = QuickPanel(
+      contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+      defer: false)
+    quick = window
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.hasShadow = true
+    window.level = .floating
+    window.hidesOnDeactivate = false
+    window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+    let host = NSHostingView(rootView: content)
+    host.sizingOptions = []
+    window.contentView = host
+    window.setFrame(frame, display: true)
+    window.dismiss = dismiss
+    panel.orderOut(nil)
+    window.makeKeyAndOrderFront(nil)
+    return true
+  }
+
+  func expandReply() {
+    guard let quick, let bounds = quick.screen?.visibleFrame,
+      let frame = PresencePlacement.quickFrame(at: anchor, within: bounds, expanded: true)
+    else { return }
+    quick.setFrame(frame, display: true)
+  }
+
+  func closeQuick() {
+    quick?.dismiss = nil
+    quick?.orderOut(nil)
+    quick?.contentView = nil
+    quick = nil
+  }
+
   private let open: () -> Void
   private let onHide: () -> Void
   private var panel: NSPanel?
@@ -118,7 +181,7 @@ private final class PresenceView: NSHostingView<PresenceMark> {
   }
 
   private func position(at cursor: CGPoint) {
-    guard let panel else { return }
+    guard quick == nil, let panel else { return }
     let displays = NSScreen.screens.map { ($0.frame, $0.visibleFrame) }
     guard
       let target = PresencePlacement.frame(
@@ -133,6 +196,7 @@ private final class PresenceView: NSHostingView<PresenceMark> {
   }
 
   func hide() {
+    closeQuick()
     tracking?.cancel()
     tracking = nil
     panel?.orderOut(nil)

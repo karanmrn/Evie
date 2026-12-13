@@ -25,6 +25,10 @@ import AppKit
       for x in stride(from: screen.minX, to: screen.maxX, by: 13) {
         for y in stride(from: screen.minY, to: screen.maxY, by: 17) {
           let frame = place(x, y)
+          let compact = PresencePlacement.quickFrame(at: frame, within: visible, expanded: false)!
+          let reply = PresencePlacement.quickFrame(at: frame, within: visible, expanded: true)!
+          precondition(visible.contains(compact) && visible.contains(reply))
+          precondition(compact.minX == reply.minX && compact.height < reply.height)
           precondition(visible.contains(frame) && !frame.contains(CGPoint(x: x, y: y)))
         }
       }
