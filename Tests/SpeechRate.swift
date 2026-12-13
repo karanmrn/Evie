@@ -1,8 +1,10 @@
 import AVFoundation
 import Foundation
+import os
+import SoundAnalysis
 
 @main struct SpeechRateTests {
-  @MainActor static func main() async {
+  @MainActor static func main() async throws {
     let id = UUID().uuidString
     let store = UserDefaults(suiteName: id)!
     defer { store.removePersistentDomain(forName: id) }
@@ -51,7 +53,8 @@ import Foundation
     store.set(9.0, forKey: "extraEndOfSpeechPause")
     precondition(Voice(defaults: store).extraEndOfSpeechPause == 0)
     await checkPlayback(store)
-    print("PASS: speech rate, pause timing, persistence, and synthetic playback lifecycle")
+    try await checkWakeSpeechDiagnostic()
+    print("PASS: speech rate, pause timing, persistence, synthetic playback and wake diagnostic")
   }
 
   @MainActor private static func checkPlayback(_ store: UserDefaults) async {
@@ -101,6 +104,54 @@ import Foundation
     callbacks[3](end)
     await drainMainQueue()
     precondition(resumeArmed == [false, false] && voice.state == "Mic off")
+  }
+
+  private final class SyntheticRequest: NSObject, SNRequest {}
+
+  private static func checkWakeSpeechDiagnostic() async throws {
+    let transcript = "Matched: Hey Evie"
+    precondition(WakeSpeechStatus.waiting.detail == "Speech detection: waiting for audio")
+    precondition(WakeSpeechStatus(confidence: 0.8).appending(to: transcript)
+      == "Matched: Hey Evie · Speech detected")
+    precondition(WakeSpeechStatus(confidence: 0.49).detail == "No speech detected")
+    precondition(WakeSpeechStatus(confidence: nil).detail == "No speech detected")
+    precondition(WakeSpeechStatus.unavailable.appending(to: transcript)
+      == "Matched: Hey Evie · Speech detection unavailable")
+
+    let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+    let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_192)!
+    pcm.frameLength = pcm.frameCapacity
+    pcm.floatChannelData![0].update(repeating: 0, count: Int(pcm.frameLength))
+    let result = OSAllocatedUnfairLock<WakeSpeechStatus?>(initialState: nil)
+    let stream = try WakeSpeechStream(format: format) { status in
+      result.withLock { if $0 != .unavailable { $0 = status } }
+    }
+    defer { stream.stop() }
+    for _ in 0..<4 { precondition(stream.append(pcm)) }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while result.withLock({ $0 == nil }), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    let observed = result.withLock { $0 }
+    precondition(observed == .notDetected, "Synthetic silence returned: \(String(describing: observed))")
+    stream.request(SyntheticRequest(), didFailWithError: CancellationError())
+    precondition(result.withLock { $0 } == .unavailable)
+    precondition(!stream.append(pcm), "A failed stream must not accept more audio")
+    stream.stop()
+    stream.stop()
+
+    var admission = WakeSpeechAdmission()
+    let positions = (0..<4).map { _ in admission.reserve(frames: 1_024) }
+    precondition(positions == [0, 1_024, 2_048, 3_072])
+    precondition(admission.reserve(frames: 1_024) == nil, "The queue must be bounded")
+    admission.release()
+    precondition(admission.reserve(frames: 1_024) == 5_120, "Dropped audio leaves a timestamp gap")
+    admission.stopped = true
+    admission.release()
+    precondition(admission.reserve(frames: 1_024) == nil)
+    var fresh = WakeSpeechAdmission()
+    precondition(fresh.reserve(frames: 8_193) == nil, "Oversized buffers must not be copied")
+    precondition(fresh.reserve(frames: 1_024) == 8_193)
   }
 
   private static func drainMainQueue() async {

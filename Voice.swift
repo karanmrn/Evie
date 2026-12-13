@@ -1,5 +1,121 @@
 import AVFoundation
+import os
+import SoundAnalysis
 import Speech
+
+enum WakeSpeechStatus: Equatable, Sendable {
+  case waiting, detected, notDetected, unavailable
+
+  init(confidence: Double?) {
+    self = (confidence ?? 0) >= 0.5 ? .detected : .notDetected
+  }
+
+  var detail: String {
+    switch self {
+    case .waiting: "Speech detection: waiting for audio"
+    case .detected: "Speech detected"
+    case .notDetected: "No speech detected"
+    case .unavailable: "Speech detection unavailable"
+    }
+  }
+
+  func appending(to transcript: String) -> String { transcript + " · " + detail }
+}
+
+struct WakeSpeechAdmission: Sendable {
+  var stopped = false
+  private var position: AVAudioFramePosition = 0
+  private var pending = 0
+
+  mutating func reserve(frames: AVAudioFrameCount) -> AVAudioFramePosition? {
+    guard !stopped, frames > 0 else { return nil }
+    let start = position
+    // Preserve real sample gaps when dropping input under backpressure.
+    position += AVAudioFramePosition(frames)
+    guard pending < 4, frames <= 8_192 else { return nil }
+    pending += 1
+    return start
+  }
+
+  mutating func release() { pending -= 1 }
+}
+
+/// On-device only. The tap never waits for inference or lends out its buffer.
+final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable {
+  private static let speech = "speech"
+  private let analyzer: SNAudioStreamAnalyzer
+  private let queue = DispatchQueue(label: "evie.wake-speech-check", qos: .utility)
+  private let admission = OSAllocatedUnfairLock(initialState: WakeSpeechAdmission())
+  private let report: @Sendable (WakeSpeechStatus) -> Void
+
+  private struct OwnedPCM: @unchecked Sendable {
+    // Written only before the queue handoff; analyzed only on the worker queue.
+    let buffer: AVAudioPCMBuffer
+  }
+
+  private enum SetupError: Error { case missingSpeechLabel }
+
+  init(format: AVAudioFormat, report: @escaping @Sendable (WakeSpeechStatus) -> Void) throws {
+    let request = try SNClassifySoundRequest(classifierIdentifier: .version1)
+    request.windowDuration = CMTime(value: 1, timescale: 1)
+    guard request.knownClassifications.contains(Self.speech) else {
+      throw SetupError.missingSpeechLabel
+    }
+    analyzer = SNAudioStreamAnalyzer(format: format)
+    self.report = report
+    super.init()
+    try analyzer.add(request, withObserver: self)
+  }
+
+  @discardableResult func append(_ buffer: AVAudioPCMBuffer) -> Bool {
+    guard let position = admission.withLock({ $0.reserve(frames: buffer.frameLength) }) else {
+      return false
+    }
+    guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else {
+      admission.withLock { $0.release() }
+      return false
+    }
+    copy.frameLength = buffer.frameLength
+    let source = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+    let destination = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+    for (from, to) in zip(source, destination) {
+      if let bytes = from.mData, let target = to.mData {
+        memcpy(target, bytes, Int(min(from.mDataByteSize, to.mDataByteSize)))
+      }
+    }
+    let owned = OwnedPCM(buffer: copy)
+    queue.async { [self] in
+      defer { admission.withLock { $0.release() } }
+      guard !admission.withLock({ $0.stopped }) else { return }
+      analyzer.analyze(owned.buffer, atAudioFramePosition: position)
+    }
+    return true
+  }
+
+  func stop() { close() }
+
+  private func close(unavailable: Bool = false) {
+    let closed = admission.withLock { state in
+      guard !state.stopped else { return false }
+      state.stopped = true
+      return true
+    }
+    guard closed else { return }
+    // Cancel rather than flush; no need to classify trailing audio after the check.
+    queue.async { [self] in analyzer.removeAllRequests() }
+    if unavailable { report(.unavailable) }
+  }
+
+  func request(_ request: SNRequest, didProduce result: SNResult) {
+    guard let result = result as? SNClassificationResult, !admission.withLock({ $0.stopped }) else {
+      return
+    }
+    report(WakeSpeechStatus(confidence: result.classification(forIdentifier: Self.speech)?.confidence))
+  }
+
+  func request(_ request: SNRequest, didFailWithError error: Error) { close(unavailable: true) }
+  func requestDidComplete(_ request: SNRequest) { close(unavailable: true) }
+}
 
 /// Only the waveform subscribes. Audio processing still receives every buffer.
 @MainActor final class VoiceMeter: ObservableObject {
@@ -111,7 +227,23 @@ import Speech
   @Published private(set) var caption = ""
   @Published private(set) var wakeCheck: String?
   private var checkTimeout: Task<Void, Never>?
+  private var wakeCheckTranscript: String?
+  private var wakeSpeechStatus = WakeSpeechStatus.waiting
+  private var wakeSpeechStream: WakeSpeechStream?
+
+  private func publishWakeCheck() {
+    let text = wakeCheckTranscript.map { wakeSpeechStatus.appending(to: $0) }
+    if wakeCheck != text { wakeCheck = text }
+  }
+
+  private func stopWakeSpeech() {
+    wakeSpeechStream?.stop()
+    wakeSpeechStream = nil
+  }
+
   func endCheck(restart: Bool = true) {
+    stopWakeSpeech()
+    wakeCheckTranscript = nil
     if wakeCheck != nil {
       // Never deliver a partial diagnostic transcript after closing the check.
       turn?.cancel()
@@ -126,9 +258,11 @@ import Speech
   func checkWake() {
     guard enabled, authorized else { return }
     endCheck(restart: false)
+    wakeCheckTranscript = "Say “Hey Evie”. Local transcript visible for 12 seconds."
+    wakeSpeechStatus = .waiting
     listen()
     guard enabled else { return }
-    wakeCheck = "Say “Hey Evie”. Local transcript visible for 12 seconds."
+    publishWakeCheck()
     checkTimeout = Task {
       try? await Task.sleep(for: .seconds(12))
       if !Task.isCancelled { endCheck() }
@@ -213,6 +347,7 @@ import Speech
     waitingForText = false
     chunks.removeAll()
     generation += 1
+    stopWakeSpeech()
     synth.stopSpeaking(at: .immediate)
     player?.removeTap(onBus: 0)
     player?.stop()
@@ -302,9 +437,28 @@ import Speech
         stop("No microphone")
         return
       }
-      input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      // Check wake alone opts in. Classifier output never feeds recognition or activation.
+      if !armed, !draft, wakeCheckTranscript != nil, wakeSpeechStatus != .unavailable {
+        do {
+          wakeSpeechStream = try WakeSpeechStream(format: format) { [weak self] status in
+            DispatchQueue.main.async { [weak self] in
+              guard let self, self.generation == token, self.wakeCheckTranscript != nil,
+                self.wakeSpeechStatus != .unavailable
+              else { return }
+              self.wakeSpeechStatus = status
+              self.publishWakeCheck()
+            }
+          }
+        } catch {
+          wakeSpeechStatus = .unavailable
+          if wakeCheck != nil { publishWakeCheck() }
+        }
+      }
+      input.installTap(onBus: 0, bufferSize: 1024, format: format) {
+        [weak self, weak diagnostic = wakeSpeechStream] buffer, _ in
         request.append(buffer)
         self?.meter(buffer, token: token)
+        diagnostic?.append(buffer)
       }
       installed = true
       do { try engine.start() } catch {
@@ -344,12 +498,13 @@ import Speech
               if addressedToSiri(first) {
                 // Only adapt during an explicit test. Never reinterpret this turn.
                 self.focusHey = true
-                self.wakeCheck =
+                self.wakeCheckTranscript =
                   "Apple heard Siri. Next try focuses on “Hey Evie”. Or say “Hello Evie”."
               } else {
-                self.wakeCheck =
+                self.wakeCheckTranscript =
                   (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
               }
+              self.publishWakeCheck()
             }
             self.updateTurn(
               result.bestTranscription.formattedString, match: match, final: result.isFinal,
