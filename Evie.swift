@@ -2,8 +2,11 @@ import FoundationModels
 import SwiftUI
 
 @MainActor final class Companion: ObservableObject {
-  let vault = Vault(root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes"))
-  let voice = Voice()
+  let vault: Vault
+  let voice: Voice
+  private let defaults: UserDefaults
+  typealias LocalAnswer = @MainActor (String, String, @MainActor (String) -> Void) async throws -> String
+  private let askLocal: LocalAnswer
   @Published var reply = "What do you want to pick up again?"
   @Published var input = ""
   @Published var topic = ""
@@ -13,11 +16,11 @@ import SwiftUI
   @Published var watching = false
   @Published var audible = false
   func startTalking() {
-    audible = UserDefaults.standard.object(forKey: "voiceReplies") as? Bool ?? true
+    audible = defaults.object(forKey: "voiceReplies") as? Bool ?? true
     voice.start()
   }
   func setSpeech(_ value: Bool) {
-    UserDefaults.standard.set(value, forKey: "voiceReplies")
+    defaults.set(value, forKey: "voiceReplies")
     audible = value
     if !value { voice.cancelReply() }
   }
@@ -34,17 +37,17 @@ import SwiftUI
   @Published var currentApp: String?
   @Published var review = false
   @Published var error = ""
-  @Published var backend = UserDefaults.standard.string(forKey: "model") ?? ""
+  @Published var backend: String
   @Published var options = [String]()
   @Published var screenText = ""
   @Published var scanning = false
-  @Published var setup = !UserDefaults.standard.bool(forKey: "started")
+  @Published var setup: Bool
   var discovery: Task<Void, Never>?
   var job: Task<Void, Never>?
   func choose(_ name: String) {
     halt()
     backend = name
-    UserDefaults.standard.set(name, forKey: "model")
+    defaults.set(name, forKey: "model")
     reply = "Ready for a new conversation."
   }
   func discover(studio: Bool = false) {
@@ -93,7 +96,23 @@ import SwiftUI
   private var modelConversation = ModelConversationState()
   private var events: NSObjectProtocol?
   private var lastHint = Date.distantPast
-  init() {
+  init(
+    vault: Vault = Vault(root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes")),
+    defaults: UserDefaults = .standard,
+    askLocal: @escaping LocalAnswer = { line, model, partial in
+      if model.hasPrefix(LMStudio.prefix) {
+        return try await LMStudio.ask(
+          line, model: String(model.dropFirst(LMStudio.prefix.count)), onText: partial)
+      }
+      return try await Ollama.ask(line, model: model, onText: partial)
+    }
+  ) {
+    self.vault = vault
+    self.defaults = defaults
+    self.askLocal = askLocal
+    voice = Voice(defaults: defaults)
+    backend = defaults.string(forKey: "model") ?? ""
+    setup = !defaults.bool(forKey: "started")
     refresh()
     voice.shouldAcknowledge = { [weak self] in self?.audible == true }
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
@@ -168,6 +187,7 @@ import SwiftUI
     guard !line.isEmpty else { return }
     let previousJob = job
     previousJob?.cancel()
+    job = nil
     voice.cancelReply()
     // An ambient request must not inherit a private typed conversation.
     if previousJob != nil || spoken || isolated {
@@ -230,13 +250,7 @@ import SwiftUI
             self.reply = text
             self.voice.updateReply(speechID, text: text, final: false, spoken: spoken)
           }
-          let answer: String
-          if model.hasPrefix(LMStudio.prefix) {
-            answer = try await LMStudio.ask(
-              line, model: String(model.dropFirst(LMStudio.prefix.count)), onText: partial)
-          } else {
-            answer = try await Ollama.ask(line, model: model, onText: partial)
-          }
+          let answer = try await askLocal(line, model, partial)
           guard !Task.isCancelled else { return }
           reply = answer
           voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
@@ -318,6 +332,7 @@ import SwiftUI
   }
 }
 
+#if !COMPANION_TEST
 @main struct Evie: App {
   @StateObject private var c = Companion()
   @Environment(\.openWindow) private var openWindow
@@ -345,6 +360,7 @@ import SwiftUI
     }
   }
 }
+#endif
 struct Status: View {
   @ObservedObject var c: Companion
   @ObservedObject var voice: Voice
