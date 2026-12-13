@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Providers publish cumulative snapshots. Never replay a spoken prefix on revision.
@@ -55,25 +56,51 @@ struct Vault {
   func load() throws -> [Note] {
     let fm = FileManager.default
     guard fm.fileExists(atPath: root.path) else { return [] }
-    let files = try fm.contentsOfDirectory(
-      at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-    return try files.compactMap { url -> Note? in
-      guard url.pathExtension == "md",
-        let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
-      else { return nil }
-      let props = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-      guard props.isRegularFile == true, props.isSymbolicLink != true else { return nil }
-      let lines = try String(contentsOf: url, encoding: .utf8).split(
-        separator: "\n", maxSplits: 3, omittingEmptySubsequences: false
-      ).map(String.init)
+    let files = try fm.contentsOfDirectory(atPath: root.path)
+    // Reuse the date parser within this scan, not decoded notes across scans.
+    // In-place edits (even with restored mtime), replacements and mute changes
+    // must be visible on the next load without keeping private text in a cache.
+    let dates = ISO8601DateFormatter()
+    return try files.compactMap { name -> Note? in
+      guard name.hasSuffix(".md"), let id = UUID(uuidString: String(name.dropLast(3))) else {
+        return nil
+      }
+      let url = root.appendingPathComponent(name, isDirectory: false)
+      guard let contents = try readNoteFile(at: url) else { return nil }
+      let lines = contents.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false)
       guard lines.count == 4, lines[0].hasPrefix("# Evie · "),
-        let date = ISO8601DateFormatter().date(from: String(lines[0].dropFirst(9))),
+        let date = dates.date(from: String(lines[0].dropFirst(9))),
         lines[1].hasPrefix("App: ")
       else { throw CocoaError(.fileReadCorruptFile) }
-      let app = String(lines[1].dropFirst(5))
-      let muted = fm.fileExists(atPath: url.appendingPathExtension("muted").path)
-      return Note(id: id, date: date, app: muted || app == "-" ? nil : app, text: lines[3])
+      let app = lines[1].dropFirst(5)
+      let muted = app != "-" && fm.fileExists(atPath: url.path + ".muted")
+      return Note(
+        id: id, date: date, app: muted || app == "-" ? nil : String(app), text: String(lines[3]))
     }.sorted { $0.date > $1.date }
+  }
+
+  private func readNoteFile(at url: URL) throws -> String? {
+    try url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { throw CocoaError(.fileReadInvalidFileName) }
+      func posixError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+      var info = stat()
+      guard lstat(path, &info) == 0 else { throw posixError() }
+      guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+      // Do not follow a link swapped in after lstat or block on a replaced FIFO.
+      let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+      guard fd >= 0 else {
+        if errno == ELOOP { return nil }
+        throw posixError()
+      }
+      let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      guard fstat(fd, &info) == 0 else { throw posixError() }
+      guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+      let data = try file.readToEnd() ?? Data()
+      guard let contents = String(data: data, encoding: .utf8) else {
+        throw CocoaError(.fileReadInapplicableStringEncoding)
+      }
+      return contents
+    }
   }
   func dismiss(_ note: Note) throws {
     try Data().write(to: path(note.id).appendingPathExtension("muted"), options: .atomic)
@@ -167,36 +194,55 @@ func exactMatches(_ parsed: RecallQuery, _ notes: [Note]) -> [Note] {
   }.sorted { $0.date > $1.date }
 }
 // Suggestions only: exact search, app hints and model context never use these IDs.
+// Distance must be deterministic for the duration of a search.
 func relatedNotes(
   _ query: String, _ notes: [Note], now: Date = Date(), calendar: Calendar = .current,
   distance: (String, String) -> Double
 ) -> [UUID] {
-  guard let parsed = parseRecallQuery(query, now: now, calendar: calendar),
+  guard !Task.isCancelled, let parsed = parseRecallQuery(query, now: now, calendar: calendar),
     (1...4).contains(parsed.terms.count)
   else { return [] }
   let keys = Set(parsed.terms)
+  let semanticKeys = keys.filter { $0.count >= 3 && $0.allSatisfy(\.isLetter) }
+  // At most four keys × 512 short words, discarded on return. Score uncached pairs normally.
+  var distances: [String: [Data: Double]] = [:]
   var scores: [(UUID, Double)] = []
-  for note in notes.lazy.filter({ parsed.window?.contains($0.date) ?? true }).prefix(250) {
+  var remaining = 250
+  for note in notes {
     if Task.isCancelled { return [] }
-    let words = Set(recallWords(String(note.text.prefix(1200))))
+    if remaining == 0 { break }
+    if let window = parsed.window, !window.contains(note.date) { continue }
+    remaining -= 1
+    let prefix = note.text.prefix(1200)
+    let words = Set(recallWords(String(prefix)))
     let missing = keys.subtracting(words)
-    guard !missing.isEmpty else { continue }
-    if note.text.count > 1200 && keys.isSubset(of: recallWords(note.text)) { continue }
+    guard !missing.isEmpty, missing.isSubset(of: semanticKeys) else { continue }
+    if prefix.endIndex != note.text.endIndex && keys.isSubset(of: recallWords(note.text)) {
+      continue
+    }
     var worst = 0.0
     for key in missing {
-      guard key.count >= 3, key.allSatisfy(\.isLetter) else {
-        worst = .infinity
-        break
-      }
       var best = Double.infinity
       for word in words where word.count >= 3 && word.allSatisfy(\.isLetter) {
-        best = min(best, distance(key, word))
+        // String equality folds canonical spellings; an embedding lookup might not.
+        let bytes = word.utf8.count <= 64 ? Data(word.utf8) : nil
+        if let bytes, let cached = distances[key]?[bytes] {
+          best = min(best, cached)
+        } else {
+          if Task.isCancelled { return [] }
+          let score = distance(key, word)
+          if let bytes, (distances[key]?.count ?? 0) < 512 {
+            distances[key, default: [:]][bytes] = score
+          }
+          best = min(best, score)
+        }
       }
       worst = max(worst, best)
       if worst > 0.96 { break }
     }
     if worst <= 0.96 { scores.append((note.id, worst)) }
   }
+  guard !Task.isCancelled else { return [] }
   return scores.sorted { $0.1 < $1.1 }.prefix(5).map(\.0)
 }
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
