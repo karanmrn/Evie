@@ -9,7 +9,8 @@
       defer { defaults.removePersistentDomain(forName: id) }
       let names = [
         "quiet", "continuous", "Siri revision", "alternate", "no frames", "resumed",
-        "extra pause", "no onset", "brief interruption",
+        "extra pause", "no onset", "brief interruption", "duplicate greeting",
+        "revised after duplicate",
       ]
       let voices = names.map { _ in Voice(defaults: defaults) }
       voices[6].extraEndOfSpeechPause = 0.2
@@ -34,6 +35,11 @@
           voice.observeInput(rms: talking ? 0.03 : 0, duration: .milliseconds(20))
         }
         if tick == 18 { voices[2].replayPartial(["Hey Siri", "Hey Evie"]) }
+        if [16, 20, 24].contains(tick) {
+          voices[9].replayPartial(["Hey Evie"])
+          if tick < 22 { voices[10].replayPartial(["Hey Evie"]) }
+        }
+        if tick == 22 { voices[10].replayPartial(["Hey Siri", "Hey Evie"]) }
       }
       for i in [1, 5] {
         voices[i].replayPartial(["Hey Evie how does rain form"])
@@ -43,7 +49,8 @@
       for i in names.indices { print(names[i], Int(times[i]), "ms", decisions[i]) }
       guard decisions[0] == [""], (500..<650).contains(times[0]),
         decisions[1] == ["how does rain form"], decisions[5] == decisions[1],
-        decisions[2] == [nil],
+        decisions[2] == [nil], decisions[10] == [nil],
+        decisions[9] == [""], (500..<650).contains(times[9]),
         [3, 4, 7, 8].allSatisfy({ decisions[$0] == [""] && times[$0] >= 700 }),
         decisions[6] == [""], times[6] >= 900
       else { exit(1) }

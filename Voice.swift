@@ -292,6 +292,7 @@ enum VoiceTrial: String, CaseIterable {
   private var authorized = false
   private var followUpInProgress = false
   private var previousGreeting = false
+  private var pendingDirectGreeting: String?
   private var focusHey = false
   private var installed = false
   var shouldAcknowledge: () -> Bool = { false }
@@ -473,6 +474,7 @@ enum VoiceTrial: String, CaseIterable {
     turn = nil
     followUpInProgress = false
     previousGreeting = false
+    pendingDirectGreeting = nil
     caption = ""
     dictating = false
     draftRequest = nil
@@ -674,6 +676,15 @@ enum VoiceTrial: String, CaseIterable {
     }
     if phrase.isEmpty, turn == nil, !final { return }
     let command = voiceTurn(phrase, match: match, armed: followUpInProgress)
+    let directGreeting = command == "" && !followUpInProgress && address(phrase) == ""
+    // An identical partial during measured trailing quiet is not a revision.
+    // Keep the original deadline. Finals, resumed speech and changes still win.
+    if !final, directGreeting, pendingDirectGreeting == phrase, turn != nil,
+      quietAfterEndpoint != nil, !activeEnergy, wakeCheck == nil, extraEndOfSpeechPause == 0
+    {
+      return
+    }
+    pendingDirectGreeting = directGreeting && !final ? phrase : nil
     // Show revisions immediately, but never surface passive room transcription.
     let preview = wakeCheck == nil ? String((command ?? "").suffix(100)) : ""
     if caption != preview { caption = preview }
@@ -684,7 +695,6 @@ enum VoiceTrial: String, CaseIterable {
       // A pending turn owns rollover until it settles, even if the session timer fires.
       // Require fresh quiet after this revision, not just a prior gap in the stream.
       if quietAfterEndpoint != nil { quietAfterEndpoint = .zero }
-      let directGreeting = command == "" && !followUpInProgress && address(phrase) == ""
       turn = Task {
         let quietMillis = endOfSpeechPauseMilliseconds(for: command)
         let armedQuestion = self.followUpInProgress && command?.isEmpty == false
