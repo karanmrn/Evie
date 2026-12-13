@@ -45,7 +45,8 @@ private final class SoakDefaults: UserDefaults, @unchecked Sendable {
 
 private func residentBytes() -> UInt64 {
   var info = mach_task_basic_info()
-  var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+  var count = mach_msg_type_number_t(
+    MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
   let result = withUnsafeMutablePointer(to: &info) {
     $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
       task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
@@ -73,7 +74,9 @@ private func residentBytes() -> UInt64 {
       assertions += 1
       precondition(value, message)
     }
-    print("soak configuration cycles=\(cycles) pause_ms=\(pauseMS) provider=synthetic network=denied audio=off")
+    print(
+      "soak configuration cycles=\(cycles) pause_ms=\(pauseMS) provider=synthetic network=denied audio=off"
+    )
     // Recreate Companion each cycle and verify it releases after cancelled tasks drain.
     // Constant-size note corpus avoids confusing intentional retained data with growth.
     for cycle in 0..<cycles {
@@ -125,7 +128,9 @@ private func residentBytes() -> UInt64 {
         let interruptedReply = c.reply
         gate.finish()
         await cancelled.value
-        check(cancelled.isCancelled && c.job == nil && c.reply == interruptedReply, "late cancellation mutation")
+        check(
+          cancelled.isCancelled && c.job == nil && c.reply == interruptedReply,
+          "late cancellation mutation")
 
         // Simulate only the enabled flag; never request permission or start capture.
         c.voice.enabled = true
@@ -135,25 +140,32 @@ private func residentBytes() -> UInt64 {
         let lifecycleReply = c.reply
         gate.finish()
         await spoken.value
-        check(spoken.isCancelled && c.job == nil && !c.voice.enabled, "spoken lifecycle cancellation")
-        check(c.input == draft && c.reply == lifecycleReply, "lifecycle preserves draft and rejects late reply")
+        check(
+          spoken.isCancelled && c.job == nil && !c.voice.enabled, "spoken lifecycle cancellation")
+        check(
+          c.input == draft && c.reply == lifecycleReply,
+          "lifecycle preserves draft and rejects late reply")
         c.input = ""
         let typed = await gate.begin(c, "typed \(cycle)")
         c.interruptVoice(.systemSleep)
         gate.finish()
         await typed.value
-        check(!typed.isCancelled && c.job == nil && c.reply == "answer: typed \(cycle)", "typed lifecycle completion")
+        check(
+          !typed.isCancelled && c.job == nil && c.reply == "answer: typed \(cycle)",
+          "typed lifecycle completion")
 
         let pending = await gate.begin(c, "halt \(cycle)")
         c.halt()
         gate.finish()
         await pending.value
-        check(pending.isCancelled && c.job == nil && c.input.isEmpty && !c.review
-          && !c.revealed && c.topic.isEmpty && c.screenText.isEmpty && !c.audible, "halt reset")
+        check(
+          pending.isCancelled && c.job == nil && c.input.isEmpty && !c.review
+            && !c.revealed && c.topic.isEmpty && c.screenText.isEmpty && !c.audible, "halt reset")
         check(c.reply == "Paused. Type any time." && !c.voice.enabled, "halt late reply guard")
         c.choose("synthetic-soak")
         c.setSpeech(false)
-        check(defaults.string(forKey: "model") == "synthetic-soak" && !c.audible, "settings isolation")
+        check(
+          defaults.string(forKey: "model") == "synthetic-soak" && !c.audible, "settings isolation")
       }
       companion = nil
       // Allow completed task frames and autoreleased framework objects to drain.
@@ -171,9 +183,17 @@ private func residentBytes() -> UInt64 {
     let warmRSS = samples[min(2, samples.count - 1)]
     let growth = Int64(finalRSS) - Int64(warmRSS)
     check(growth < 64 * 1024 * 1024, "post-warmup RSS grew by at least 64 MiB")
-    check(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty, "synthetic files remain")
-    print("PASS cycles=\(cycles) assertions=\(assertions) model_requests=\(cycles * 4) cancellations=\(cycles * 3)")
-    print("memory initial_rss_bytes=\(initialRSS) warm_rss_bytes=\(warmRSS) final_rss_bytes=\(finalRSS) sampled_peak_rss_bytes=\(samples.max()!) post_warmup_growth_bytes=\(growth) growth_limit_bytes=67108864")
-    print("runtime wall=\(start.duration(to: .now)) (compile excluded; /usr/bin/time reports process peak RSS)")
+    check(
+      try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty,
+      "synthetic files remain")
+    print(
+      "PASS cycles=\(cycles) assertions=\(assertions) model_requests=\(cycles * 4) cancellations=\(cycles * 3)"
+    )
+    print(
+      "memory initial_rss_bytes=\(initialRSS) warm_rss_bytes=\(warmRSS) final_rss_bytes=\(finalRSS) sampled_peak_rss_bytes=\(samples.max()!) post_warmup_growth_bytes=\(growth) growth_limit_bytes=67108864"
+    )
+    print(
+      "runtime wall=\(start.duration(to: .now)) (compile excluded; /usr/bin/time reports process peak RSS)"
+    )
   }
 }
