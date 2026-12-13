@@ -14,6 +14,12 @@ Replace the model key and output filename for other models. Scorer rejects incom
 
 The default bypasses Evie’s calculator so scores still describe the provider. Add `--routed` to measure the app including deterministic answers (reported separately as “Evie + model”). Do not compare those scores as if they were raw model outputs.
 
+## Selected-note checks
+
+Build `swiftc -O -target arm64-apple-macos26.0 Core.swift Grounding.swift LMStudio.swift Ollama.swift Tests/GroundedMatrix.swift -o /tmp/evie-grounded`. From the repo root run `/tmp/evie-grounded apple` or pass a trusted LM Studio key in place of apple. Only use the synthetic fixture. Three rounds of eight prompts measure required facts, forbidden strings, expected source numbers and explicit abstention. The tests do not prove factual support, robust instruction isolation or general intelligence.
+
+On one Mac, initial Apple and Gemma 4 E4B scores were 18/24 and 15/24. After clarifying effective dates, brevity and abstention, the same cases scored 24/24 and 23/24. Gemma missed one abstention check. This is an in-sample development comparison: correct answers with extra context can fail strict checks.
+
 ## Regression checks and voice timings
 
 Compare two matching suites with `python3 -B Tests/compare_matrix.py baseline.jsonl candidate.jsonl`. Use the same provider and settings to measure a code change, or different providers for a head-to-head comparison. Do not mix provider-only and routed files. The comparator requires route-aware results. It exits 2 for invalid input, 1 for regressions, 0 otherwise. By default any previously correct trial that fails or previously stable task that varies triggers review, even if overall accuracy improves. Variation is a reason to investigate, not proof of a code bug. Use `--help` for thresholds, including optional first and total text p50/p95 limits. Local CI runs the comparator fixtures only, never provider requests.

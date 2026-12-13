@@ -1,7 +1,7 @@
 import Foundation
 
 // Swift requires unique source basenames. Compile the tests through a local alias:
-// mkdir -p .build && ln -sf ../Tests/Grounding.swift .build/grounding-test.swift
+// mkdir -p .build && ln -sf ../Tests/GroundingTests.swift .build/grounding-test.swift
 // swiftc Core.swift Grounding.swift .build/grounding-test.swift -o .build/grounding && .build/grounding
 @main struct GroundingTests {
   static func main() throws {
@@ -39,6 +39,10 @@ import Foundation
       precondition(Grounding(question: question, notes: invalid) == nil)
     }
     precondition(Grounding(question: " \n ", notes: [old]) == nil)
+    precondition(Grounding(question: String(repeating: "a", count: 513), notes: [old]) == nil)
+    precondition(grounding.validated("[1]") == nil)
+    precondition(grounding.validated("[1] [2]") == nil)
+    precondition(grounding.validated("INSUFFICIENT_EVIDENCE. Anything [1]") == nil)
     let max = note(String(repeating: "🙂", count: 512))
     let single = Grounding(question: question, notes: [max])!
     precondition(single.sources == [max])

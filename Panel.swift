@@ -2,6 +2,124 @@ import FoundationModels
 import NaturalLanguage
 import SwiftUI
 
+struct InquirySheet: View {
+  @ObservedObject var session: NoteInquiry
+  let close: () -> Void
+  @State private var showPrompt = false
+  private var destination: String { session.model.isEmpty ? "Apple Intelligence" : session.model }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack {
+        Text(
+          session.answer != nil
+            ? "Answer from notes" : session.request == nil ? "Ask notes" : "Review sources"
+        )
+        .font(.system(size: 24, weight: .medium, design: .serif))
+        Spacer()
+        Button(session.task == nil ? "Close" : "Stop & close", action: close).keyboardShortcut(
+          .cancelAction)
+      }
+      if let request = session.request {
+        Text(request.question).font(.headline).textSelection(.enabled)
+        if let answer = session.answer {
+          ScrollView {
+            Text(answer).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+          }.frame(maxHeight: 130)
+          Text("Check the numbered sources. Citations can be wrong.").font(.callout)
+            .foregroundStyle(peach)
+        } else {
+          Text(destination).foregroundStyle(peach).textSelection(.enabled)
+          Text(
+            session.model.isEmpty
+              ? "Only this question and the selected dated notes go to the on-device model."
+              : "Your local server receives the question and full selected notes, including dates. It may keep logs."
+          ).font(.callout)
+          Toggle("Show exact prompt", isOn: $showPrompt).toggleStyle(.checkbox)
+        }
+        ScrollView {
+          if showPrompt && session.answer == nil {
+            Text(request.prompt).textSelection(.enabled).font(
+              .system(.callout, design: .monospaced))
+          } else {
+            VStack(alignment: .leading, spacing: 12) {
+              ForEach(Array(request.sources.enumerated()), id: \.offset) { index, note in
+                Text("[\(index+1)]  " + note.date.ISO8601Format()).font(.callout).foregroundStyle(
+                  peach)
+                Text(note.text).textSelection(.enabled).frame(
+                  maxWidth: .infinity, alignment: .leading)
+                Divider()
+              }
+            }
+          }
+        }
+      } else {
+        TextField("What do you want to know?", text: $session.question, axis: .vertical).lineLimit(
+          1...3
+        )
+        .textFieldStyle(.roundedBorder)
+        Text("Choose up to three notes. Nothing is sent until you confirm.").font(.callout)
+          .foregroundStyle(.secondary)
+        ScrollView {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(session.notes) { note in
+              let picked = session.selected.contains(note.id)
+              let oversized = note.text.utf8.count > 2048
+              Toggle(
+                isOn: Binding(
+                  get: { picked },
+                  set: { value in
+                    if value {
+                      session.selected.insert(note.id)
+                    } else {
+                      session.selected.remove(note.id)
+                    }
+                  })
+              ) {
+                VStack(alignment: .leading, spacing: 5) {
+                  Text(note.date.formatted() + (oversized ? " · Over 2 KB" : "")).foregroundStyle(
+                    peach
+                  ).font(.callout)
+                  Text(note.text).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }.toggleStyle(.checkbox).disabled(
+                oversized || (!picked && session.selected.count >= 3))
+              Divider()
+            }
+          }
+        }
+      }
+      if !session.error.isEmpty { Text(session.error).foregroundStyle(peach) }
+      HStack {
+        if session.task != nil {
+          ProgressView().controlSize(.small)
+          Text("Waiting for a cited answer…")
+          Spacer()
+          Button("Stop") { session.edit() }.keyboardShortcut(".")
+        } else if session.request == nil {
+          Text("\(session.selected.count) of 3 selected").foregroundStyle(.secondary)
+          Spacer()
+          Button("Review") { session.review() }.buttonStyle(.borderedProminent)
+            .disabled(
+              session.selected.isEmpty
+                || session.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } else {
+          Button("Edit selection") {
+            showPrompt = false
+            session.edit()
+          }
+          Spacer()
+          if session.answer == nil && session.error.isEmpty {
+            Button("Send selected notes") { session.send() }.buttonStyle(.borderedProminent)
+          }
+        }
+      }
+    }.padding(22).frame(width: 430, height: 520).background(dusk).tint(peach)
+      .environment(\.colorScheme, .dark)
+      .onDisappear { session.close() }
+  }
+}
+
 private struct RelatedRequest: Equatable {
   let query: String
   let notes: [Note]
@@ -447,14 +565,20 @@ struct Panel: View {
             }
           }.buttonStyle(.plain).foregroundStyle(peach)
           if c.revealed {
-            if c.questionMatches.isEmpty {
-              TextField("Search notes", text: $c.topic)
-            } else {
-              HStack {
-                Text("Related notes · Not sent to the model").font(.callout)
+            HStack {
+              if c.questionMatches.isEmpty {
+                TextField("Search notes", text: $c.topic)
+              } else {
+                Text("Related · Not sent").font(.callout)
                 Spacer()
                 Button("All notes") { c.clearMatches(showAll: true) }
               }
+              Button("Ask notes") { c.openInquiry() }
+                .disabled(
+                  voiceBusy || voice.dictating
+                    || (c.questionMatches.isEmpty && c.matchingNotes.isEmpty)
+                )
+                .help("Turn off the mic and choose up to three notes to review.")
             }
             ScrollView {
               LazyVStack(alignment: .leading, spacing: 10) {
@@ -496,7 +620,10 @@ struct Panel: View {
         endPoint: .bottomTrailing)
     ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
       c.refresh()
+    }.sheet(item: $c.inquiry) { session in
+      InquirySheet(session: session) { c.inquiry = nil }
     }.onDisappear {
+      c.inquiry = nil
       if voice.dictating { voice.stop() }
       voice.endCheck()
       c.revealed = false
