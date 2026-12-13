@@ -13,7 +13,9 @@ enum Ollama {
     }
   }
 
-  static func ask(_ prompt: String, model: String) async throws -> String {
+  static func ask(_ prompt: String, model: String, onText: @MainActor (String) -> Void = { _ in })
+    async throws -> String
+  {
     try Task.checkCancellation()
     let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { throw Failure.missingModel }
@@ -25,8 +27,7 @@ enum Ollama {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(Generation(model: name, prompt: prompt))
-    let result: Answer = try await LocalHTTP.send(request, timeout: 15)
-    return result.response
+    return try await LocalHTTP.stream(request, timeout: 60, parse: event, onText: onText)
   }
 
   private static let endpoint = URL(string: "http://127.0.0.1:11434")!
@@ -59,21 +60,67 @@ enum Ollama {
   private struct Generation: Encodable {
     let model: String
     let prompt: String
-    let stream = false
+    let stream = true
   }
 
-  private struct Answer: Decodable {
-    let response: String
+  static func event(_ line: String) throws -> LocalHTTP.Event {
+    struct Answer: Decodable {
+      let response: String
+      let done: Bool
+    }
+    if line.isEmpty { return .skip }
+    let value = try JSONDecoder().decode(Answer.self, from: Data(line.utf8))
+    if value.done { return .tail(value.response) }
+    return .append(value.response)
   }
 
   typealias Failure = LocalHTTP.Failure
 }
 
 enum LocalHTTP {
-  static func send<Response: Decodable>(
-    _ request: URLRequest, timeout: TimeInterval
-  ) async throws -> Response {
+  enum Event: Equatable {
+    case skip
+    case append(String)
+    case finish(String)
+    case tail(String)
+  }
+
+  static func stream(
+    _ request: URLRequest, timeout: TimeInterval, parse: (String) throws -> Event,
+    onText: @MainActor (String) -> Void
+  ) async throws -> String {
     try Task.checkCancellation()
+    let client = session(timeout)
+    defer { client.invalidateAndCancel() }
+    let (bytes, response) = try await client.bytes(for: request)
+    guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
+    guard (200..<300).contains(http.statusCode) else { throw Failure.httpStatus(http.statusCode) }
+    var text = ""
+    var next = ContinuousClock.now
+    for try await line in bytes.lines {
+      try Task.checkCancellation()
+      switch try parse(line) {
+      case .skip: continue
+      case .append(let delta):
+        text += delta
+        if !text.isEmpty && ContinuousClock.now >= next {
+          await onText(text)
+          next = .now.advanced(by: .milliseconds(40))
+        }
+      case .finish(let final):
+        guard !final.isEmpty else { throw Failure.invalidResponse }
+        return final
+      case .tail(let last):
+        text += last
+        guard !text.isEmpty else { throw Failure.invalidResponse }
+        return text
+      }
+    }
+    // A partial response must not be spoken as a complete one.
+    throw Failure.invalidResponse
+  }
+
+  private static func session(_ timeout: TimeInterval) -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.timeoutIntervalForRequest = timeout
     configuration.timeoutIntervalForResource = timeout
@@ -88,8 +135,14 @@ enum LocalHTTP {
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
     configuration.urlCache = nil
-    let session = URLSession(
+    return URLSession(
       configuration: configuration, delegate: DirectOnly(), delegateQueue: nil)
+  }
+  static func send<Response: Decodable>(
+    _ request: URLRequest, timeout: TimeInterval
+  ) async throws -> Response {
+    try Task.checkCancellation()
+    let session = session(timeout)
     defer { session.finishTasksAndInvalidate() }
 
     let data: Data

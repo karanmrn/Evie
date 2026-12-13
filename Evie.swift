@@ -214,12 +214,16 @@ import SwiftUI
       reply = "Asking " + model + "…"
       job = Task {
         do {
+          let partial: @MainActor (String) -> Void = { text in
+            guard !Task.isCancelled else { return }
+            self.reply = text
+          }
           let answer: String
           if model.hasPrefix(LMStudio.prefix) {
             answer = try await LMStudio.ask(
-              line, model: String(model.dropFirst(LMStudio.prefix.count)))
+              line, model: String(model.dropFirst(LMStudio.prefix.count)), onText: partial)
           } else {
-            answer = try await Ollama.ask(line, model: model)
+            answer = try await Ollama.ask(line, model: model, onText: partial)
           }
           guard !Task.isCancelled else { return }
           reply = answer
@@ -254,10 +258,18 @@ import SwiftUI
         }
       }
       do {
-        let answer = try await session.respond(to: line).content
+        var answer = ""
+        for try await snapshot in session.streamResponse(to: line) {
+          guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
+          answer = snapshot.content
+          if !answer.isEmpty { reply = answer }
+        }
         guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
-        reply = answer
-        if audible { voice.speak(answer) }
+        if answer.isEmpty {
+          reply = "No answer. Try another question."
+          return
+        }
+        if audible && !isolated { voice.speak(answer) }
       } catch {
         if !Task.isCancelled, modelConversation.isCurrent(request.id) {
           reply = "Could not answer locally. Try a shorter question."

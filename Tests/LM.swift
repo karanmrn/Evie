@@ -11,6 +11,16 @@ import Foundation
       #"{"output":[{"type":"reasoning","content":"private"},{"type":"message","content":"Hello"}]}"#
     let answer = try JSONDecoder().decode(LMStudio.Reply.self, from: Data(reply.utf8))
     precondition(answer.text == "Hello")
-    print("PASS: LM Studio catalog, reasoning policy and visible reply")
+    let hidden = try LMStudio.event(#"data: {"type":"reasoning.delta","content":"hidden"}"#)
+    let first = try LMStudio.event(#"data: {"type":"message.delta","content":"Hello"}"#)
+    let last = try LMStudio.event(
+      #"data: {"type":"chat.end","result":{"output":[{"type":"message","content":"Hello"}]}}"#)
+    precondition(hidden == .skip && first == .append("Hello") && last == .finish("Hello"))
+    let token = try Ollama.event(#"{"response":"Hi","thinking":"private","done":false}"#)
+    let end = try Ollama.event(#"{"response":"","done":true}"#)
+    precondition(token == .append("Hi") && end == .tail(""))
+    precondition((try? LMStudio.event(#"data: {"type":"error"}"#)) == nil)
+    precondition((try? Ollama.event(#"{"error":"unavailable"}"#)) == nil)
+    print("PASS: LM Studio catalog, visible streaming, reasoning exclusion and Ollama events")
   }
 }
