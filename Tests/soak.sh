@@ -35,7 +35,7 @@ cd "$root"
 echo 'Compiling native synthetic soak (no app bundle).'
 xcrun swiftc -D COMPANION_TEST -target "$(uname -m)-apple-macos26.0" \
   -module-cache-path "$tmp/modules" \
-  Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift \
+  Core.swift LocalCalculation.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift \
   SpeechActivity.swift Voice.swift RibbonGeometry.swift Panel.swift Evie.swift \
   Tests/Soak.swift -o "$tmp/soak"
 # Network is denied even if a future regression accidentally reaches a real provider.

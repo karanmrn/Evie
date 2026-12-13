@@ -256,7 +256,9 @@ import SwiftUI
     }
   }
   func submit(
-    _ raw: String, spoken: Bool = false, isolated: Bool = false, continuation: RecentExchange? = nil
+    _ raw: String, spoken: Bool = false, isolated: Bool = false,
+    continuation: RecentExchange? = nil,
+    useCalculator: Bool = true
   ) {
     guard !voice.dictating, !scanning, screenText.isEmpty,
       !spoken || (voice.enabled && input.isEmpty && !review)
@@ -324,6 +326,17 @@ import SwiftUI
       isolated || previousJob != nil ? line : (context?.prompt(line, model: backend) ?? line)
     jobIsSpoken = spoken
     let speechID = audible && !isolated ? voice.prepareReply() : nil
+    if useCalculator, !isolated, let answer = localCalculation(line) {
+      // The native model did not see this turn. Replace any stale session with
+      // the same bounded handoff used for a local server's next question.
+      modelSession = nil
+      modelConversation.clear()
+      completeAnswer(answer, question: line, spoken: spoken, isolated: false, speechID: speechID)
+      if !spoken && backend.isEmpty {
+        typedExchange = RecentExchange(model: backend, question: line, answer: answer)
+      }
+      return
+    }
     if !backend.isEmpty {
       let model = backend
       reply = "Asking " + model + "…"
