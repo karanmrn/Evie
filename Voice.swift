@@ -4,6 +4,17 @@ import Speech
 @MainActor final class Voice: ObservableObject {
   @Published var state = "Mic off"
   @Published var enabled = false
+  private let defaults: UserDefaults
+  @Published var speed: Double {
+    didSet { defaults.set(speed, forKey: "speechSpeed") }
+  }
+
+  init(defaults: UserDefaults = .standard) {
+    self.defaults = defaults
+    let saved = defaults.double(forKey: "speechSpeed")
+    speed = (0.5...1.5).contains(saved) ? saved : 1
+  }
+
   private let synth = AVSpeechSynthesizer()
   private let engine = AVAudioEngine()
   private var recognition: SFSpeechRecognitionTask?
@@ -137,8 +148,9 @@ import Speech
     receive?(command)
   }
 
-  static func utterance(_ text: String) -> AVSpeechUtterance {
+  func utterance(_ text: String) -> AVSpeechUtterance {
     let line = AVSpeechUtterance(string: text)
+    line.rate = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
     let voices = AVSpeechSynthesisVoice.speechVoices().filter {
       $0.gender == .female && $0.language.hasPrefix("en-")
     }
@@ -154,7 +166,7 @@ import Speech
     if !authorized { enabled = false }
     synth.stopSpeaking(at: .immediate)
     state = "Speaking · mic paused"
-    synth.speak(Self.utterance(text))
+    synth.speak(utterance(text))
     let token = generation
     timer = Task {
       repeat {
