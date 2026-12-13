@@ -3,7 +3,7 @@ APP=.build/Evie.app
 build:
 	mkdir -p $(APP)/Contents/MacOS
 	cp Info.plist $(APP)/Contents/
-	xcrun swiftc -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift -o $(APP)/Contents/MacOS/Evie
+	xcrun swiftc -O -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift Panel.swift Evie.swift -o $(APP)/Contents/MacOS/Evie
 	codesign --force --sign - $(APP)
 test:
 	mkdir -p .build
@@ -19,10 +19,12 @@ test:
 	.build/activity
 	swiftc Ollama.swift LMStudio.swift Tests/LM.swift -o .build/lm-tests
 	.build/lm-tests
-	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift Tests/Companion.swift -o .build/companion-tests
+	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift Panel.swift Evie.swift Tests/Companion.swift -o .build/companion-tests
 	.build/companion-tests
-	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift Tests/PanelLayout.swift -o .build/panel-tests
+	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift Panel.swift Evie.swift Tests/PanelLayout.swift -o .build/panel-tests
 	.build/panel-tests
+	swiftc -O RibbonGeometry.swift Tests/RibbonBench.swift -o .build/geometry-tests
+	.build/geometry-tests
 run: build
 	open $(APP)
 
