@@ -199,6 +199,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   private var replyID: UUID?
   private var activity = SpeechActivity(trailingSilence: .milliseconds(260))
   private var activeEnergy = false
+  private var silence = TurnSilence()
   private var optionalFollowUp = false
   @Published var followUp = false
 
@@ -386,6 +387,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     optionalFollowUp = false
     receiveNext = nil
     activeEnergy = false
+    silence = TurnSilence()
     activity = SpeechActivity(trailingSilence: .milliseconds(260))
     synthesisEnded = false
     waveform.update(0)
@@ -589,7 +591,19 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       // A pending turn owns rollover until it settles, even if the session timer fires.
       turn = Task {
         let quietMillis = endOfSpeechPauseMilliseconds(for: command)
-        try? await Task.sleep(for: .milliseconds(quietMillis))
+        if self.followUpInProgress, let command, !command.isEmpty,
+          self.wakeCheck == nil, self.extraEndOfSpeechPause == 0
+        {
+          try? await Task.sleep(for: .milliseconds(525))
+          guard !Task.isCancelled, generation == token else { return }
+          if !activeEnergy && silence.ready(command) {
+            finishTurn(command, token: token)
+            return
+          }
+          try? await Task.sleep(for: .milliseconds(quietMillis - 525))
+        } else {
+          try? await Task.sleep(for: .milliseconds(quietMillis))
+        }
         // Energy may delay an addressed turn, never create or suppress one.
         // Bound the delay for fans, music, or a missing audio callback.
         if let command, !command.isEmpty {
@@ -760,11 +774,13 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       #else
         let monitoring = self.installed
       #endif
-      if monitoring, duration.isFinite, duration > 0,
+      if monitoring, duration.isFinite, duration > 0 {
         let event = self.activity.observe(rms: rms, for: .seconds(duration))
-      {
-        self.activeEnergy = event == .speechStarted
-        if event == .endpoint { self.activity.reset() }
+        self.silence.observe(rms: rms, duration: .seconds(duration), event: event)
+        if let event {
+          self.activeEnergy = event == .speechStarted
+          if event == .endpoint { self.activity.reset() }
+        }
       }
       self.waveform.update(value)
     }

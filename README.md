@@ -34,6 +34,10 @@ Use synthetic examples only in this preview. Start with typing; do not enable th
 
 Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
 
+## Question timing
+
+In **Ask now** and armed follow-ups, a partial question of at least five words can settle after 525 ms without transcription changes if the mic also measured speech ending and at least 500 ms of quiet. Short phrases, suspected unfinished endings, ordinary wake listening and sustained noise keep the longer timing. A final Apple result can still end a turn immediately. If you pause mid-sentence, set **Extra end-of-speech pause** above zero to disable this shortcut and extend the usual timer. Dictate still waits for review.
+
 ## Local calculations
 
 Self-contained arithmetic such as `What is 47 plus 36?`, proposed answers like `Grade the claim: 15 + 17 = 31`, and 24-hour clock sums like `14:35 plus 50 minutes` can be answered without waking the selected language model. This also works offline. Clock sums wrap at midnight; they do not schedule anything. The calculator accepts digits and a limited English grammar, not general word problems, dates or time zones. Unsupported questions still go to the selected model and can be wrong. Screen excerpts never trigger this shortcut.

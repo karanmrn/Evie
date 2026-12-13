@@ -6,6 +6,7 @@
   @MainActor @main struct VoiceLatency {
     final class Marks {
       var decision: ContinuousClock.Instant?
+      var transcriptMatches = false
       var text: ContinuousClock.Instant?
       var pcm: ContinuousClock.Instant?
     }
@@ -51,6 +52,9 @@
       voice.receive = { command in
         guard marks.decision == nil else { return }
         marks.decision = .now
+        marks.transcriptMatches =
+          command.lowercased().split(whereSeparator: { !$0.isLetter })
+          == ["explain", "how", "rain", "forms", "in", "one", "sentence"]
         receive?(command)
       }
       voice.replayOutput = { @Sendable buffer in
@@ -102,6 +106,7 @@
         return Double(parts.seconds) * 1000 + Double(parts.attoseconds) / 1e15
       }
       print("backend=\(model == nil ? "fake" : "lm-studio") origin=clip_end")
+      print("transcript_matches=\(marks.transcriptMatches)")
       print("decision_ms=\(ms(decision)) first_text_ms=\(ms(text)) first_pcm_ms=\(ms(pcm))")
     }
   }
