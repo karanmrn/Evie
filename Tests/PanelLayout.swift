@@ -18,6 +18,14 @@ import SwiftUI
       NSHostingView(rootView: Panel(c: c, voice: c.voice)).fittingSize
     }
     let initial = size()
+    c.setup = true
+    for section in Panel.Section.allCases {
+      let frame = NSHostingView(rootView: Panel(section: section, c: c, voice: c.voice)).fittingSize
+      precondition(frame.width == initial.width && abs(frame.height - initial.height) < 12)
+    }
+    c.setStyle(.detailed)
+    precondition(c.responseStyle == .detailed && c.turns.isEmpty)
+    c.setup = false
     c.voice.enabled = true
     c.voice.state = "Listening locally"
     let listening = size()

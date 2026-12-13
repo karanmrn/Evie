@@ -395,21 +395,43 @@ import SwiftUI
     defaults.set(name, forKey: "model")
     reply = "Ready for a new conversation."
   }
+  @Published private(set) var modelAdvice: String?
+  var responseStyle: ResponseStyle { ResponseStyle.load(defaults) }
+  func setStyle(_ style: ResponseStyle) {
+    guard job == nil, style != responseStyle else { return }
+    objectWillChange.send()
+    _ = ResponseStyle.command("style " + style.rawValue, defaults)
+    modelSession = nil
+    modelConversation.clear()
+  }
   func discover(studio: Bool = false) {
     discovery?.cancel()
-    reply = studio ? "Checking LM Studio…" : "Checking Ollama…"
+    modelAdvice = studio ? "Checking LM Studio…" : "Checking Ollama…"
     discovery = Task {
       do {
         let list: [String]
         if studio {
-          list = try await LMStudio.catalog().available.map { LMStudio.prefix + $0.key }
+          let catalog = try await LMStudio.catalog()
+          guard !Task.isCancelled else { return }
+          list = catalog.available.map { LMStudio.prefix + $0.key }
+          if let pick = catalog.suggestion(memory: ProcessInfo.processInfo.physicalMemory) {
+            modelAdvice =
+              "Lightest loaded option at last scan: " + pick.key
+              + ". Based on file size, not free RAM."
+          } else {
+            modelAdvice = "No loaded model with a reported file size below half of system memory."
+          }
         } else {
           list = try await Ollama.models()
         }
         guard !Task.isCancelled else { return }
         options = list
-        reply = list.isEmpty ? "No local models found." : "Choose a model from the menu above."
-      } catch { if !Task.isCancelled { reply = error.localizedDescription } }
+        if list.isEmpty {
+          modelAdvice = "No local models found."
+        } else if !studio {
+          modelAdvice = "Choose an Ollama model from the menu above."
+        }
+      } catch { if !Task.isCancelled { modelAdvice = error.localizedDescription } }
     }
   }
   func scan() {
@@ -892,6 +914,7 @@ import SwiftUI
     }
   }
   func halt() {
+    modelAdvice = nil
     endQuick(expand: false)
     clearThread()
     companionVisible = false

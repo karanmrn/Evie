@@ -112,6 +112,11 @@ import Foundation
   }
 
   static func main() async throws {
+    let inventory =
+      #"{"models":[{"type":"llm","key":"cold","size_bytes":10,"loaded_instances":[]},{"type":"llm","key":"huge","size_bytes":900,"loaded_instances":[{}]},{"type":"llm","key":"compact","size_bytes":100,"loaded_instances":[{}]},{"type":"llm","key":"unknown","loaded_instances":[{}]}]}"#
+    let catalog = try JSONDecoder().decode(LMStudio.Catalog.self, from: Data(inventory.utf8))
+    precondition(catalog.suggestion(memory: 1000)?.key == "compact")
+    precondition(catalog.suggestion(memory: 150) == nil)
     try styles()
     print(
       "PASS: typed style commands, persistence, private-turn exclusions and provider instructions")
