@@ -9,6 +9,8 @@ test:
 	mkdir -p .build
 	swiftc Core.swift ModelState.swift Tests/main.swift -o .build/tests
 	.build/tests
+	swiftc Core.swift Tests/Sentence.swift -o .build/sentences
+	.build/sentences
 	swiftc Core.swift Checkpoint.swift Tests/preview.swift -o .build/preview-tests
 	.build/preview-tests
 	xcrun swiftc -target arm64-apple-macos26.0 Core.swift Voice.swift Tests/SpeechRate.swift -o .build/speech-tests

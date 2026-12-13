@@ -1,5 +1,39 @@
 import Foundation
 
+/// Providers publish cumulative snapshots. Never replay a spoken prefix on revision.
+struct SentenceQueue {
+  private var spoken = ""
+  mutating func consume(_ snapshot: String, final: Bool) -> [String] {
+    let text = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard text.hasPrefix(spoken) else { return [] }
+    let rest = text.dropFirst(spoken.count)
+    var result: [String] = []
+    var start = rest.startIndex
+    for i in rest.indices where ".?!".contains(rest[i]) {
+      let end = rest.index(after: i)
+      guard end < rest.endIndex, rest[end].isWhitespace else { continue }
+      let sentence = rest[start..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+      let word = sentence.lowercased().split(whereSeparator: { $0.isWhitespace }).last ?? ""
+      if rest[i] == "."
+        && (word.count <= 2 || ["dr.", "mr.", "ms.", "mrs.", "e.g.", "i.e."].contains(word)
+          || Int(word.dropLast()) != nil)
+      {
+        continue
+      }
+      result.append(sentence)
+      start = end
+    }
+    if final {
+      let tail = rest[start...].trimmingCharacters(in: .whitespacesAndNewlines)
+      if !tail.isEmpty { result.append(tail) }
+      spoken = text
+    } else if !result.isEmpty {
+      spoken = String(text[..<start])
+    }
+    return result
+  }
+}
+
 struct Note: Identifiable {
   let id: UUID
   let date: Date
