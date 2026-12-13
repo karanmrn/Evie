@@ -4,6 +4,14 @@ import SwiftUI
 private let peach = Color(red: 1, green: 0.72, blue: 0.58)
 private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
 
+private struct MeteredRibbon: View {
+  @ObservedObject var meter: VoiceMeter
+  let active: Bool
+  var body: some View {
+    Ribbon(active: active, level: meter.level).equatable()
+  }
+}
+
 // Layered contours give the voice a recognizable shape even without motion.
 private struct Ribbon: View, Equatable {
   static func == (lhs: Self, rhs: Self) -> Bool {
@@ -11,6 +19,11 @@ private struct Ribbon: View, Equatable {
   }
   let active: Bool
   let level: Double
+  private static let contour = (0...160).map { j in
+    let u = Double(j) / 160
+    let sine = sin(u * .pi)
+    return (u, sine * sine)
+  }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
     Canvas { context, size in
@@ -18,23 +31,26 @@ private struct Ribbon: View, Equatable {
       let width = size.width
       let mid = size.height / 2
       let tint = Gradient(colors: [.clear, .purple, .pink, peach, .orange, .clear])
+      var points = [CGPoint]()
+      points.reserveCapacity(Self.contour.count)
+      let amplitude = active ? 18 + 16 * pulse : 24
       for i in 0..<55 {
         let t = Double(i) / 54
-        var p = Path()
-        for j in 0...160 {
-          let u = Double(j) / 160
-          let envelope = pow(sin(u * .pi), 2)
-          let wave = sin(u * 9 + t * 3.5 + pulse * 1.6) + 0.45 * cos(u * 16 - t * 2)
-          let y = mid + envelope * (wave * (active ? 18 + 16 * pulse : 24) + (t - 0.5) * 26)
-          let pt = CGPoint(x: u * width, y: y)
-          if j == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        points.removeAll(keepingCapacity: true)
+        let phase = t * 3.5 + pulse * 1.6
+        for (u, envelope) in Self.contour {
+          let wave = sin(u * 9 + phase) + 0.45 * cos(u * 16 - t * 2)
+          let y = mid + envelope * (wave * amplitude + (t - 0.5) * 26)
+          points.append(CGPoint(x: u * width, y: y))
         }
+        var p = Path()
+        p.addLines(points)
         context.opacity = 0.26 + t * 0.46
         context.stroke(
           p, with: .linearGradient(tint, startPoint: .zero, endPoint: CGPoint(x: width, y: 0)),
           lineWidth: 0.8)
       }
-    }.frame(height: 124).background(
+    }.frame(height: 114).background(
       RadialGradient(
         colors: [.pink.opacity(active ? 0.19 : 0.09), .clear], center: .center, startRadius: 4,
         endRadius: 62)
@@ -100,7 +116,9 @@ struct Panel: View {
         Text("Finish to review your words. Nothing sends automatically.")
       } else if voice.isSpeaking {
         Text("Microphone paused during playback.")
-      } else if !voiceBusy {
+      } else if voiceBusy {
+        Text("Preparing a reply…")
+      } else {
         Text(
           hasDraft
             ? "Send or clear your draft to use voice."
@@ -239,21 +257,22 @@ struct Panel: View {
           }
 
           if !c.revealed && c.suggestion == nil {
-            Ribbon(active: voice.enabled || voice.isSpeaking, level: voice.level)
-              .equatable()
+            MeteredRibbon(meter: voice.waveform, active: voice.enabled || voice.isSpeaking)
           }
-          if !voice.caption.isEmpty {
-            Text(voice.caption).font(.title3).foregroundStyle(peach).lineLimit(3)
-              .truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
-          } else if c.reply == "What do you want to pick up again?" && !c.revealed {
-            Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))
-              .frame(maxWidth: .infinity)
-          } else {
-            ScrollView {
-              Text(c.reply).font(.body).lineSpacing(4).textSelection(.enabled).frame(
-                maxWidth: .infinity, alignment: .leading)
-            }.frame(height: c.revealed ? 50 : 105)
-          }
+          ZStack {
+            if !voice.caption.isEmpty {
+              Text(voice.caption).font(.title3).foregroundStyle(peach).lineLimit(3)
+                .truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+            } else if c.reply == "What do you want to pick up again?" && !c.revealed {
+              Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))
+                .frame(maxWidth: .infinity)
+            } else {
+              ScrollView {
+                Text(c.reply).font(.body).lineSpacing(4).textSelection(.enabled).frame(
+                  maxWidth: .infinity, alignment: .leading)
+              }
+            }
+          }.frame(height: c.revealed ? 50 : 96)
           voiceControls
           HStack {
             Button {
