@@ -26,6 +26,8 @@ The build compiles for arm64 and applies a local ad-hoc signature. Quit any exis
 
 ## Privacy-first quick start
 
+Type `voices` in chat to list installed English system voices and their locales (excluding Personal Voice). Type `voice Daniel` if listed, or include the locale as shown, e.g. `voice Daniel (en-GB)`. Evie remembers the choice on this Mac for replies, acknowledgements and Settings → Preview. Type `voice default` to reset. The default prefers Samantha (US English) and also applies if the chosen voice is unavailable. These commands only work when typed, not in speech, dictated drafts or screen excerpts.
+
 Use synthetic examples only in this preview. Start with typing; do not enable the microphone or app reminders unless you want those features.
 
 1. Run `make run` and use the Evie window. Type `remember Atlas uses SQLite because search must work offline` and press Return. This path does not require a microphone, account, or model.
@@ -33,6 +35,17 @@ Use synthetic examples only in this preview. Start with typing; do not enable th
 3. Use Stop all to cancel the current local model request, silence speech, and turn off listening and app reminders. Quit exits the process.
 
 Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
+
+Type `evie help` in either composer for a local command guide.
+
+## Typed local facts
+
+- `set fact Project / owner = Ada` saves a dated revision. Use `set fact Ada / project = Project` for the reverse relationship; links are explicit, not inferred.
+- `fact Project / owner` shows the latest surviving value. Keys ignore case and extra spaces.
+- `facts about Project` lists the latest surviving value for each field of that exact subject. This phrase is reserved for local lookup; use “Tell me about …” for a model question.
+- `fact history Project / owner` shows dated revisions newest first. Delete individual revisions in Notes; removing the latest restores the previous value.
+
+Type these commands directly, not through voice, dictation or screen input. They bypass chat, model requests and spoken replies. Revisions are plaintext Markdown notes marked `Typed fact:` with a sequence number. They remain visible in Notes and exact searches, but are excluded from suggestions, related search and Ask notes. Do not store passwords or other secrets.
 
 ## Voice preparation
 
@@ -59,6 +72,12 @@ With an LM Studio model selected, choose the **photo** icon from quick chat or t
 Inspect the preview, including the full size view, and type a question or choose a suggested question. **Send image once** sends the displayed PNG and question to the named LM Studio model on 127.0.0.1:1234. It must advertise vision support. No retry, fallback, microphone, notes or conversation history. The selected model can misread details. Treat its answer as advice, not an action. Close to clear the answer. The local server can log or forward requests; cancelling cannot retract sent data.
 
 The original region is captured to a private temporary directory with best-effort cleanup. Evie re-renders just pixels in sRGB, limited to 1,440 pixels on the longer edge and 4 MiB. It does not watch the screen in the background or save the image or answer to the chat archive. For a manual smoke test with only synthetic shapes and a loaded Gemma model, see `Tests/VisionProbe.swift`.
+
+## Typed response style
+
+Type `style brief` for shorter answers, `style detailed` for fuller explanations, or `style natural` to restore the default. Type `style` to check the setting. Evie handles these commands locally, outside chat history, and remembers the choice on this Mac across launches and model changes.
+
+The preference guides typed conversation with LM Studio, Ollama and Apple Foundation Models. Changing it starts a fresh Apple session. It does not change voice requests, reviewed dictation, screen or image questions, private note answers, or local tools such as calculations.
 
 ## LM Studio chat
 

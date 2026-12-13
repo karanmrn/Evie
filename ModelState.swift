@@ -1,5 +1,44 @@
 import Foundation
 
+enum ResponseStyle: String {
+  case natural, brief, detailed
+
+  private static let key = "responseStyle"
+
+  static func load(_ defaults: UserDefaults) -> Self {
+    Self(rawValue: defaults.string(forKey: key) ?? "") ?? .natural
+  }
+
+  // Natural is a typed preference; nil keeps non-conversation requests on their original paths.
+  static func forTurn(_ defaults: UserDefaults, spoken: Bool, privateTurn: Bool) -> Self? {
+    spoken || privateTurn ? nil : load(defaults)
+  }
+
+  static func command(_ line: String, _ defaults: UserDefaults) -> String? {
+    let words = line.lowercased().split(whereSeparator: \.isWhitespace)
+    guard words.first == "style" else { return nil }
+    if words.count > 1 {
+      guard words.count == 2, let style = Self(rawValue: String(words[1])) else { return nil }
+      defaults.set(style.rawValue, forKey: key)
+    }
+    return "Response style: \(load(defaults).rawValue)."
+  }
+
+  var instruction: String? {
+    switch self {
+    case .natural: nil
+    case .brief: "Keep the answer brief and direct unless the user requests more detail."
+    case .detailed:
+      "Give a detailed explanation with useful examples unless the user asks for brevity."
+    }
+  }
+
+  var appleInstructions: String {
+    "You are Evie. You cannot see the screen, read memories, or take actions. Do not pretend otherwise. "
+      + (instruction ?? "Answer naturally and directly, matching the detail requested.")
+  }
+}
+
 // Never store a previously expanded prompt, only the last user/assistant pair.
 struct RecentExchange {
   private let model: String

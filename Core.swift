@@ -40,16 +40,99 @@ struct Note: Identifiable, Equatable {
   let date: Date
   let app: String?
   let text: String
+  var factRevision: Int? = nil
+}
+
+// Reserve malformed commands too: a typo in a private assignment must not fall through to chat.
+enum FactCommand {
+  case invalid
+  case set(String, String)
+  case read(String, history: Bool, subjectOnly: Bool = false)
+
+  init?(_ line: String) {
+    let words = line.split(whereSeparator: \.isWhitespace)
+    if words.prefix(2).map({ $0.lowercased() }) == ["facts", "about"] {
+      let name = words.dropFirst(2).joined(separator: " ")
+      guard !name.isEmpty, !name.contains("/"), !name.contains("="),
+        !line.contains(where: \.isNewline)
+      else {
+        self = .invalid
+        return
+      }
+      self = .read(name, history: false, subjectOnly: true)
+      return
+    }
+    let write = words.first?.lowercased() == "set"
+    let rest = words.dropFirst(write ? 1 : 0)
+    guard rest.first?.lowercased() == "fact" else { return nil }
+    self = .invalid
+    guard !line.contains(where: \.isNewline) else { return }
+    let body = rest.dropFirst()
+    let history = !write && body.first?.lowercased() == "history" && body.dropFirst().first != "/"
+    guard let start = body.dropFirst(history ? 1 : 0).first?.startIndex else { return }
+    let fields = line[start...].split(
+      separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+    guard fields.count == (write ? 2 : 1) else { return }
+    let parts = fields[0].components(separatedBy: "/").map {
+      $0.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+    guard parts.count == 2, !parts.contains("") else { return }
+    let key = parts.joined(separator: " / ")
+    if write {
+      let value = fields[1].trimmingCharacters(in: .whitespaces)
+      guard !value.isEmpty else { return }
+      self = .set(key, value)
+    } else {
+      self = .read(key, history: history)
+    }
+  }
+
+  func run(in vault: Vault, notes: [Note]) throws -> String {
+    switch self {
+    case .invalid:
+      return
+        "Use set fact subject / key = value, fact subject / key or fact history subject / key."
+    case .set(let key, let value):
+      let revision = notes.compactMap(\.factRevision).max() ?? 0
+      guard revision < Int.max else { throw CocoaError(.fileWriteUnknown) }
+      _ = try vault.save("\(key) = \(value)", app: nil, factRevision: revision + 1)
+      return "Fact saved on this Mac."
+    case .read(let key, let history, let subjectOnly):
+      // The vault timestamp only has second resolution. Order by persisted write sequence.
+      let wanted = key.lowercased()
+      var seen = Set<String>()
+      let matches = notes.filter { $0.factRevision != nil }
+        .sorted { ($0.factRevision ?? 0) > ($1.factRevision ?? 0) }
+        .filter { note in
+          guard let end = note.text.range(of: " = ") else { return false }
+          let field = note.text[..<end.lowerBound].lowercased()
+          guard subjectOnly ? field.hasPrefix(wanted + " / ") : field == wanted else {
+            return false
+          }
+          return history || seen.insert(field).inserted
+        }
+      guard !matches.isEmpty else { return "No saved fact for that key." }
+      let dates = ISO8601DateFormatter()
+      return matches.enumerated().map { index, note in
+        let status = history && index > 0 ? "Superseded" : "Current"
+        return "\(status) · \(dates.string(from: note.date)) · Typed\n\(note.text)"
+      }.joined(separator: "\n\n")
+    }
+  }
 }
 
 struct Vault {
   let root: URL
   func path(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString + ".md") }
-  func save(_ text: String, app: String?, date: Date = Date()) throws -> Note {
+  func save(_ text: String, app: String?, date: Date = Date(), factRevision: Int? = nil) throws
+    -> Note
+  {
     try FileManager.default.createDirectory(
       at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let note = Note(id: UUID(), date: date, app: app, text: text)
-    let md = "# Evie · \(ISO8601DateFormatter().string(from: date))\nApp: \(app ?? "-")\n\n\(text)"
+    let note = Note(id: UUID(), date: date, app: app, text: text, factRevision: factRevision)
+    let tag = factRevision.map { "Typed fact: \($0)" } ?? ""
+    let md =
+      "# Evie · \(ISO8601DateFormatter().string(from: date))\nApp: \(app ?? "-")\n\(tag)\n\(text)"
     try Data(md.utf8).write(to: path(note.id), options: .withoutOverwriting)
     return note
   }
@@ -75,7 +158,9 @@ struct Vault {
       let app = lines[1].dropFirst(5)
       let muted = app != "-" && fm.fileExists(atPath: url.path + ".muted")
       return Note(
-        id: id, date: date, app: muted || app == "-" ? nil : String(app), text: String(lines[3]))
+        id: id, date: date, app: muted || app == "-" ? nil : String(app), text: String(lines[3]),
+        factRevision: lines[2].hasPrefix("Typed fact: ")
+          ? Int(lines[2].dropFirst("Typed fact: ".count)) : nil)
     }.sorted { $0.date > $1.date }
   }
 
@@ -288,7 +373,7 @@ func relatedNotes(
   var distances: [String: [Data: Double]] = [:]
   var scores: [(UUID, Double)] = []
   var remaining = 250
-  for note in notes {
+  for note in notes where note.factRevision == nil {
     if Task.isCancelled { return [] }
     if remaining == 0 { break }
     if let window = parsed.window, !window.contains(note.date) { continue }
@@ -400,6 +485,7 @@ func contextualNotes(_ question: String, notes: [Note]) -> [Note] {
   guard keys.count >= 2 else { return [] }
 
   func eligible(_ note: Note) -> Bool {
+    guard note.factRevision == nil else { return false }
     if let app = note.app, !fits(app, limit: 256) || matches(contextSensitive, app) { return false }
     return !matches(contextSensitive, note.text)
   }

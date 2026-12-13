@@ -17,6 +17,58 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
       .appendingPathComponent("evie-companion-synthetic-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let defaults = MemoryDefaults()
+    if CommandLine.arguments.contains("--facts") {
+      let vault = Vault(root: root)
+      defaults.set("fake", forKey: "model")
+      let c = Companion(vault: vault, defaults: defaults, askLocal: { _, _, _ in fatalError() })
+      c.revealed = true
+      c.submit("evie help")
+      precondition(!c.revealed && c.reply.contains("set fact") && c.reply.contains("voices"))
+      c.submit("style brief")
+      precondition(c.reply.contains("brief") && c.job == nil)
+      c.submit("set fact Project / owner = Ada")
+      guard c.job == nil, c.notes.count == 1 else {
+        print("FAIL local fact")
+        exit(1)
+      }
+      let first = c.notes[0]
+      c.submit("set fact Project / owner = Grace")
+      c.submit("fact project/OWNER")
+      precondition(c.reply.contains("Grace") && !c.reply.contains("Ada"))
+      c.submit("fact history Project / owner")
+      precondition(c.reply.contains("Ada") && c.reply.contains("Grace") && c.reply.contains("T"))
+      precondition(contextualNotes("Project owner?", notes: c.notes).isEmpty)
+      c.revealed = true
+      c.openInquiry()
+      precondition(c.inquiry == nil && c.reply.contains("ordinary note"))
+      let latest = c.notes.first { $0.id != first.id }!
+      try vault.delete(latest)
+      _ = try vault.save(first.text.replacingOccurrences(of: "Ada", with: "Fake"), app: nil)
+      c.submit("fact Project / owner")
+      precondition(c.reply.contains("Ada") && !c.reply.contains("Fake"))
+      for command in ["fact Project / owner", "set fact Project / owner = Secret"] {
+        c.acceptDraft(command)
+        c.submit(c.input)
+        c.submit(command, isolated: true)
+        c.voice.enabled = true  // State only; no audio.
+        c.submit(command, spoken: true)
+        c.voice.enabled = false
+        precondition(!c.reply.contains("Ada") && c.job == nil)
+      }
+      c.submit("set fact Project / = Secret")
+      let stored = try vault.load()
+      precondition(stored.count == 2 && c.job == nil && !c.reply.contains("Secret"))
+      c.submit("set fact Project / phase = alpha")
+      c.submit("set fact Project / phase = beta")
+      c.submit("set fact Project 2 / owner = Lin")
+      c.submit("facts about project")
+      precondition(c.reply.contains("beta") && c.reply.contains("Ada"))
+      precondition(!c.reply.contains("alpha") && !c.reply.contains("Lin"))
+      c.submit("facts about Project", isolated: true)
+      precondition(!c.reply.contains("beta") && c.job == nil)
+      print("Local facts passed")
+      return
+    }
     let c = Companion(vault: Vault(root: root), defaults: defaults)
     c.acceptDraft("Hey Siri, remember this exactly")
     precondition(c.input == "Hey Siri, remember this exactly" && c.job == nil && c.notes.isEmpty)

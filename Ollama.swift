@@ -13,7 +13,10 @@ enum Ollama {
     }
   }
 
-  static func ask(_ prompt: String, model: String, onText: @MainActor (String) -> Void = { _ in })
+  static func ask(
+    _ prompt: String, model: String, instruction: String? = nil,
+    onText: @MainActor (String) -> Void = { _ in }
+  )
     async throws -> String
   {
     try Task.checkCancellation()
@@ -26,7 +29,8 @@ enum Ollama {
     var request = URLRequest(url: endpoint.appendingPathComponent("api/generate"))
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(Generation(model: name, prompt: prompt))
+    request.httpBody = try JSONEncoder().encode(
+      Generation(model: name, prompt: prompt, system: instruction))
     return try await LocalHTTP.stream(request, timeout: 60, parse: event, onText: onText)
   }
 
@@ -57,9 +61,10 @@ enum Ollama {
     let models: [Model]
   }
 
-  private struct Generation: Encodable {
+  struct Generation: Encodable {
     let model: String
     let prompt: String
+    let system: String?
     let stream = true
   }
 

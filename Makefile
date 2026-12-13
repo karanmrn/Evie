@@ -28,12 +28,13 @@ test:
 	.build/speech-tests
 	swiftc SpeechActivity.swift Tests/Activity.swift -o .build/activity
 	.build/activity
-	swiftc Ollama.swift LMStudio.swift Tests/LM.swift -o .build/lm-tests
+	swiftc ModelState.swift Ollama.swift LMStudio.swift Tests/LM.swift -o .build/lm-tests
 	.build/lm-tests
 	xcrun swiftc -target arm64-apple-macos26.0 Region.swift Tests/RegionPNG.swift -o .build/region-png
 	.build/region-png
 	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift LocalCalculation.swift Grounding.swift NoteInquiry.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift ChatArchive.swift Presence.swift VisualInquiry.swift Panel.swift Evie.swift Tests/Companion.swift -o .build/companion-tests
 	.build/companion-tests
+	.build/companion-tests --facts
 	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift LocalCalculation.swift Grounding.swift NoteInquiry.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift ChatArchive.swift Presence.swift VisualInquiry.swift Panel.swift Evie.swift Tests/PanelLayout.swift -o .build/panel-tests
 	.build/panel-tests
 	swiftc -O RibbonGeometry.swift Tests/RibbonBench.swift -o .build/geometry-tests

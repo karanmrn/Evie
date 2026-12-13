@@ -237,8 +237,15 @@ import SwiftUI
     guard visual == nil, revealed, inquiry == nil, job == nil, !voice.dictating, !scanning,
       screenText.isEmpty
     else { return }
-    let sources = questionMatches.isEmpty ? matchingNotes : questionMatches
-    guard !sources.isEmpty else { return }
+    let sources = (questionMatches.isEmpty ? matchingNotes : questionMatches).filter {
+      $0.factRevision == nil
+    }
+    guard !sources.isEmpty else {
+      error = ""
+      reply = "Ask notes needs an ordinary note. Saved facts stay local."
+      revealed = false
+      return
+    }
     voice.stop()
     discovery?.cancel()
     matchTask?.cancel()
@@ -416,8 +423,13 @@ import SwiftUI
       }
     self.askChat =
       askLocal ?? { line, model, partial in
-        try await LMStudio.ask(
-          line, model: String(model.dropFirst(LMStudio.prefix.count)), typed: true, onText: partial)
+        let instruction = ResponseStyle.load(defaults).instruction
+        guard model.hasPrefix(LMStudio.prefix) else {
+          return try await Ollama.ask(line, model: model, instruction: instruction, onText: partial)
+        }
+        return try await LMStudio.ask(
+          line, model: String(model.dropFirst(LMStudio.prefix.count)), typed: true,
+          instruction: instruction, onText: partial)
       }
     self.vault = vault
     self.defaults = defaults
@@ -606,7 +618,61 @@ import SwiftUI
     review = false
     input = ""
     topic = ""
+    func localStatus(_ text: String) {
+      if previousJob == nil && eligibleForMatches { typedExchange = context }
+      revealed = false
+      error = ""
+      reply = text
+    }
+    if eligibleForMatches && line.lowercased() == "evie help" {
+      localStatus(
+        """
+        Personal facts · saved locally in plain text
+        set fact Atlas / owner = Ada
+        fact Atlas / owner
+        fact history Atlas / owner
+        facts about Atlas
+
+        Typed replies · style brief, style detailed, style natural
+        Speech · voices, voice <name>, voice default
+        Notes · remember <text>, recall <topic>
+        Work · checkpoint <topic and next step>, resume <topic>
+        """)
+      return
+    }
+    if let command = FactCommand(line) {
+      revealed = false
+      guard eligibleForMatches else {
+        reply = "Type fact commands directly."
+        return
+      }
+      do {
+        notes = try vault.load()
+        let response = try command.run(in: vault, notes: notes)
+        if case .set = command { notes = try vault.load() }
+        localStatus(response)
+      } catch {
+        notes = []
+        self.error = ""
+        reply = "Could not access local facts. Check Notes before retrying."
+      }
+      return
+    }
+
+    let style = ResponseStyle.forTurn(defaults, spoken: spoken, privateTurn: privateTurn)
+    if let style, let status = ResponseStyle.command(line, defaults) {
+      if style != ResponseStyle.load(defaults) {
+        modelSession = nil
+        modelConversation.clear()
+      }
+      localStatus(status)
+      return
+    }
     let lower = line.lowercased()
+    if let response = voice.voiceCommand(line, typed: !spoken && !privateTurn) {
+      localStatus(response)
+      return
+    }
     if !isolated && (lower == "resume" || lower.hasPrefix("resume ")) {
       if spoken {
         reply = "Type resume to show private checkpoints."
@@ -678,7 +744,7 @@ import SwiftUI
             self.reply = text
             self.voice.updateReply(speechID, text: text, final: false, spoken: spoken)
           }
-          let provider = chat ? askChat : askLocal
+          let provider = style == nil ? askLocal : askChat
           let answer = try await provider(prompt, model, partial)
           guard !Task.isCancelled else { return }
           completeAnswer(
@@ -702,8 +768,8 @@ import SwiftUI
     if request.resetSession { modelSession = nil }
     if modelSession == nil {
       modelSession = LanguageModelSession(
-        instructions:
-          "You are Evie. Give a concise spoken answer. You cannot see the screen, read memories, or take actions. Do not pretend otherwise."
+        instructions: style?.appleInstructions
+          ?? "You are Evie. Give a concise spoken answer. You cannot see the screen, read memories, or take actions. Do not pretend otherwise."
       )
     }
     guard let session = modelSession else { return }
