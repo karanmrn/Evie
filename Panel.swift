@@ -63,6 +63,26 @@ private struct RelatedResults: View {
   }
 }
 
+private struct MicrophoneRow: View {
+  let revision: UUID
+  let openSettings: () -> Void
+  @State private var name = "Checking input…"
+
+  var body: some View {
+    HStack {
+      Label(name, systemImage: "mic").lineLimit(1).truncationMode(.middle)
+        .help(name).accessibilityLabel("System microphone: " + name)
+      Spacer()
+      Button("Sound settings", action: openSettings)
+        .help("Stop listening and choose your input in macOS Sound settings.")
+    }
+    .task(id: revision) {
+      let current = await InputSource.current()
+      if !Task.isCancelled { name = current }
+    }
+  }
+}
+
 private let peach = Color(red: 1, green: 0.72, blue: 0.58)
 private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
 
@@ -124,6 +144,18 @@ struct Panel: View {
     c.interrupt()
   }
 
+  private var microphoneRow: some View {
+    MicrophoneRow(revision: c.inputRevision) {
+      if voice.enabled { voice.stop() }
+      guard let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension"),
+        NSWorkspace.shared.open(url)
+      else {
+        c.error = "Open System Settings → Sound → Input to change microphones."
+        return
+      }
+    }
+  }
+
   private var voiceControls: some View {
     VStack(spacing: 10) {
       HStack(spacing: 12) {
@@ -180,9 +212,12 @@ struct Panel: View {
             .help("Speak for up to 30 seconds. Review your words before sending.")
         }
       }.buttonStyle(.plain).foregroundStyle(.primary)
-      if let check = voice.wakeCheck {
-        Text(check).foregroundStyle(peach).multilineTextAlignment(.center)
-        Button("End check") { voice.endCheck() }
+      if voice.wakeCheck != nil {
+        HStack {
+          Text("Local check · No questions sent")
+          Spacer()
+          Button("End check") { voice.endCheck() }.buttonStyle(.plain).foregroundStyle(peach)
+        }
       } else if voice.dictating {
         Text("Finish to review your words. Nothing sends automatically.")
       } else if voice.isSpeaking {
@@ -273,6 +308,7 @@ struct Panel: View {
           "Start LM Studio on port 1234 or Ollama on 11434. Only use trusted local servers. Switching stops active tasks."
         ).font(.caption).foregroundStyle(.secondary)
         Divider()
+        microphoneRow
         HStack {
           Text("Speaking speed").bold().foregroundStyle(peach)
           Spacer()
@@ -339,7 +375,12 @@ struct Panel: View {
             MeteredRibbon(meter: voice.waveform, active: voice.enabled || voice.isSpeaking)
           }
           ZStack {
-            if !voice.caption.isEmpty {
+            if let check = voice.wakeCheck {
+              VStack(alignment: .leading, spacing: 8) {
+                microphoneRow
+                Text(check).font(.callout).foregroundStyle(peach).lineLimit(4).help(check)
+              }
+            } else if !voice.caption.isEmpty {
               Text(voice.caption).font(.title3).foregroundStyle(peach).lineLimit(3)
                 .truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
             } else if c.reply == "What do you want to pick up again?" && !c.revealed {
@@ -351,7 +392,7 @@ struct Panel: View {
                   maxWidth: .infinity, alignment: .leading)
               }
             }
-          }.frame(height: c.revealed ? 50 : 96)
+          }.frame(height: c.revealed && voice.wakeCheck == nil ? 50 : 96)
           voiceControls
           HStack {
             Button {
