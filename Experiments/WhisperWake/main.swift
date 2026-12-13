@@ -1,11 +1,18 @@
 import AVFoundation
 import Speech
 
-let voices = ["Samantha", "Daniel", "Karen"]
-let prompts = [
-  ("bare", "Hey Evie"), ("question", "Hey Evie what time is it"),
-  ("siri", "Hey Siri what time is it"), ("near", "Hey Eva"),
-]
+let challenge = CommandLine.arguments.contains("--challenge")
+let voices = ["Samantha", "Daniel", "Karen"] + (challenge ? ["Moira"] : [])
+let prompts =
+  [
+    ("bare", "Hey Evie"), ("question", "Hey Evie what time is it"),
+    ("siri", "Hey Siri what time is it"), ("near", "Hey Eva"),
+  ]
+  + (challenge
+    ? [
+      ("hello", "Hello Evie"), ("ivy", "Hey Ivy"), ("mention", "I spoke to Evie yesterday"),
+      ("vehicle", "Hey EV chargers are expensive"),
+    ] : [])
 let levels = [6]
 
 if CommandLine.arguments.contains("--test") {
