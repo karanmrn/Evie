@@ -46,6 +46,14 @@ In **Ask now** and armed follow-ups, a partial question of at least five words c
 
 Self-contained arithmetic such as `What is 47 plus 36?`, proposed answers like `Grade the claim: 15 + 17 = 31`, and 24-hour clock sums like `14:35 plus 50 minutes` can be answered without waking the selected language model. This also works offline. Clock sums wrap at midnight; they do not schedule anything. The calculator accepts digits and a limited English grammar, not general word problems, dates or time zones. Unsupported questions still go to the selected model and can be wrong. Screen excerpts never trigger this shortcut.
 
+## Calibrate voice
+
+Choose **Settings → Calibrate voice**. Opening the sheet stops ordinary listening. Choose a phrase, press **Start test**, wait for the listening indicator, speak once and press **Finish**. Each test stops capture after six seconds at most and allows up to two more seconds for a final transcript. **Cancel test** discards the trial. No test runs automatically.
+
+Try “Hey Evie” five times with **Prioritize “Hey Evie”** off and five times on in the same room. Compare the exact-match counts, then try “Hello Evie” and “Evie” before choosing a setting. The narrower Apple recognition hint may help with Siri substitutions but hurt bare-name recognition. **Question** checks a fixed dictation sentence without wake hints. A trial without a final transcript counts as a miss; cancelled trials do not count. This checks final words, not the timing of live wake detection or who is speaking.
+
+Only the hint switch persists. Closing clears results; the app saves no audio, sends no questions and creates no voiceprint. The optional file replay in `Tests/DraftReplay.swift` checks that trials cannot become drafts or commands.
+
 ## Optional note suggestions
 
 In Settings, enable **Suggest notes for typed questions this session**. For example, type `When does the Aurora migration begin?`. If at least two specific words overlap with a note, a **Related (N)** button replaces Notes. Open it to read up to three dated originals, or choose All notes to search normally. Only the count appears automatically. Suggestions never go to the model automatically. The original chat answer is independent of them.

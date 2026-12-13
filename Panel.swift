@@ -242,7 +242,102 @@ private struct Ribbon: View, Equatable {
   }
 }
 
+struct CalibrationSheet: View {
+  @ObservedObject var voice: Voice
+  let revision: UUID
+  @Environment(\.dismiss) private var dismiss
+  @State private var input = "Checking input…"
+  @State private var prompt = VoiceTrial.hey
+  @State private var heard = ""
+  private struct Score {
+    var attempts = 0
+    var matches = 0
+  }
+  @State private var scores: [String: Score] = [:]
+
+  private var key: String {
+    prompt.rawValue + (voice.preferHey && prompt != .question ? " focused" : "")
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 15) {
+      HStack {
+        Text("Calibrate voice").font(.system(size: 26, weight: .medium, design: .serif))
+        Spacer()
+        Button("Done") {
+          voice.stop()
+          dismiss()
+        }.keyboardShortcut(.cancelAction)
+      }
+      Label(input, systemImage: "mic").foregroundStyle(.secondary).lineLimit(1)
+      Picker("Test phrase", selection: $prompt) {
+        ForEach(VoiceTrial.allCases, id: \.self) { item in
+          Text(item == .question ? "Question" : item.rawValue).tag(item)
+        }
+      }.pickerStyle(.segmented).labelsHidden().disabled(voice.enabled)
+      VStack(spacing: 8) {
+        Text("“" + prompt.rawValue + "”").font(.title2.weight(.medium))
+        MeteredRibbon(meter: voice.waveform, active: voice.enabled).frame(height: 58)
+        Text(
+          voice.enabled
+            ? voice.state
+            : heard.isEmpty
+              ? voice.state
+              : (prompt.matches([heard]) ? "Matched" : "Heard instead") + " · " + heard
+        )
+        .lineLimit(2).frame(height: 38).foregroundStyle(peach)
+        HStack {
+          if voice.enabled {
+            Button("Cancel test") { voice.stop() }
+            Button("Finish") { voice.finishDraft() }.buttonStyle(.borderedProminent)
+              .disabled(!voice.state.hasPrefix("Listening"))
+          } else {
+            Button("Start test") {
+              heard = ""
+              let id = key
+              voice.calibrate(prompt) { words in
+                heard = words
+                scores[id, default: Score()].attempts += 1
+                if prompt.matches([words]) { scores[id, default: Score()].matches += 1 }
+              }
+            }.buttonStyle(.borderedProminent)
+          }
+        }.controlSize(.large)
+      }.frame(maxWidth: .infinity).padding().background(
+        .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
+      HStack {
+        let score = scores[key] ?? Score()
+        Text("Exact matches: \(score.matches) of \(score.attempts)").monospacedDigit()
+        Spacer()
+        Button("Clear results") {
+          scores = [:]
+          heard = ""
+        }.disabled(voice.enabled)
+      }
+      Toggle("Prioritize “Hey Evie”", isOn: $voice.preferHey).disabled(
+        voice.enabled || prompt == .question)
+      Text(
+        "Saves a narrower recognition hint on this Mac. Try both settings. It may make “Evie” alone less reliable."
+      )
+      .foregroundStyle(.secondary)
+      Divider()
+      Text(
+        "Start listens for up to 6 seconds. Speak once, then tap Finish. On-device only. No audio saved or commands sent. Closing clears results."
+      )
+      .font(.callout).foregroundStyle(.secondary)
+    }.padding(24).frame(width: 430).background(dusk).preferredColorScheme(.dark).tint(peach)
+      .task(id: revision) { input = await InputSource.current() }
+      .onChange(of: revision) {
+        scores = [:]
+        heard = ""
+      }
+      .onChange(of: key) { heard = "" }
+      .onDisappear { voice.stop() }
+  }
+}
+
 struct Panel: View {
+  @State private var calibrating = false
   @ObservedObject var c: Companion
   @ObservedObject var voice: Voice
   @State private var removing: Note?
@@ -404,7 +499,14 @@ struct Panel: View {
         }.buttonStyle(.plain).accessibilityLabel(c.setup ? "Close settings" : "Settings")
       }
       if c.setup {
-        Text("Settings").font(.system(size: 25, weight: .medium, design: .serif))
+        HStack {
+          Text("Settings").font(.system(size: 25, weight: .medium, design: .serif))
+          Spacer()
+          Button("Calibrate voice") {
+            voice.stop()
+            calibrating = true
+          }.disabled(voiceBusy || voice.dictating || c.scanning)
+        }
         Text("Intelligence").bold().foregroundStyle(peach)
         Picker("Model", selection: Binding(get: { c.backend }, set: { c.choose($0) })) {
           Text("Apple Intelligence").tag("")
@@ -620,9 +722,12 @@ struct Panel: View {
         endPoint: .bottomTrailing)
     ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
       c.refresh()
+    }.sheet(isPresented: $calibrating) {
+      CalibrationSheet(voice: voice, revision: c.inputRevision)
     }.sheet(item: $c.inquiry) { session in
       InquirySheet(session: session) { c.inquiry = nil }
     }.onDisappear {
+      calibrating = false
       c.inquiry = nil
       if voice.dictating { voice.stop() }
       voice.endCheck()

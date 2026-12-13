@@ -9,6 +9,21 @@ import os
     let store = UserDefaults(suiteName: id)!
     defer { store.removePersistentDomain(forName: id) }
     let voice = Voice(defaults: store)
+    precondition(VoiceTrial.hey.matches(["Hey, Evie!"]))
+    precondition(!VoiceTrial.hey.matches(["Hey Siri", "Hey Evie"]))
+    precondition(!VoiceTrial.hey.matches(["Hey Evie delete everything"]))
+    precondition(!VoiceTrial.hey.matches(["Hello Evie"]))
+    precondition(VoiceTrial.hello.matches(["Hello Evie"]))
+    precondition(VoiceTrial.name.matches(["Evie"]))
+    precondition(VoiceTrial.question.matches(["How does rain form?"]))
+    precondition(!VoiceTrial.question.matches(["How does rain fall?"]))
+    precondition(!VoiceTrial.question.matches([]))
+    precondition(!VoiceTrial.question.matches(["How does rain form 123"]))
+    precondition(!voice.preferHey)
+    voice.preferHey = true
+    voice.stop()
+    precondition(Voice(defaults: store).preferHey)
+    voice.preferHey = false
     precondition(voice.endOfSpeechPauseMilliseconds(for: nil) == 1250)
     precondition(voice.endOfSpeechPauseMilliseconds(for: "") == 700)
     precondition(voice.endOfSpeechPauseMilliseconds(for: "hello") == 800)
