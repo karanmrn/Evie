@@ -89,6 +89,7 @@ import SwiftUI
         return
       }
       do {
+        refresh()  // Recheck the active app before using a pending link.
         _ = try vault.save(String(line.dropFirst(9)), app: bindApp ? currentApp : nil)
         bindApp = false
         refresh()
