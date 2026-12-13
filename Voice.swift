@@ -3,6 +3,7 @@ import Speech
 
 @MainActor final class Voice: ObservableObject {
   @Published var state = "Mic off"
+  @Published private(set) var level: Double = 0
   @Published var enabled = false
   private let defaults: UserDefaults
   @Published var speed: Double {
@@ -16,6 +17,10 @@ import Speech
   }
 
   private let synth = AVSpeechSynthesizer()
+  private var playback: AVAudioEngine?
+  private var player: AVAudioPlayerNode?
+  private var pending = 0
+  private var synthesisEnded = false
   private let engine = AVAudioEngine()
   private var recognition: SFSpeechRecognitionTask?
   private var generation = 0
@@ -30,11 +35,19 @@ import Speech
     pause()
     authorized = false
     enabled = false
-    synth.stopSpeaking(at: .immediate)
     state = message
   }
   private func pause() {
     generation += 1
+    synth.stopSpeaking(at: .immediate)
+    player?.removeTap(onBus: 0)
+    player?.stop()
+    playback?.stop()
+    player = nil
+    playback = nil
+    pending = 0
+    synthesisEnded = false
+    level = 0
     timer?.cancel()
     timer = nil
     turn?.cancel()
@@ -86,15 +99,16 @@ import Speech
       stop("No microphone")
       return
     }
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    let token = generation
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       request.append(buffer)
+      self?.meter(buffer, token: token)
     }
     installed = true
     do { try engine.start() } catch {
       stop("Microphone unavailable")
       return
     }
-    let token = generation
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: armed ? .seconds(7) : .seconds(45))
     recognizer.queue = .main
@@ -164,16 +178,108 @@ import Speech
     pause()
     // A cancelled permission request must not turn into a restart after playback.
     if !authorized { enabled = false }
-    synth.stopSpeaking(at: .immediate)
     state = "Speaking · mic paused"
-    synth.speak(utterance(text))
     let token = generation
-    timer = Task {
-      repeat {
-        try? await Task.sleep(for: .milliseconds(350))
-      } while !Task.isCancelled && synth.isSpeaking
-      guard !Task.isCancelled, token == generation else { return }
-      if enabled, authorized { listen() } else { state = "Mic off" }
+    synth.write(utterance(text)) { @Sendable [weak self] audio in
+      let pcm = audio as? AVAudioPCMBuffer
+      // Some voices terminate with a single silent frame instead of an empty buffer.
+      let end = (pcm?.frameLength ?? 0) <= 1
+      // Own the samples before returning to the synthesizer.
+      let samples = end ? nil : pcm.flatMap(Voice.playable)
+      DispatchQueue.main.async {
+        guard let self, self.generation == token, !self.synthesisEnded else { return }
+        if end {
+          self.synthesisEnded = true
+          self.finishIfDrained()
+        } else {
+          guard let samples, self.enqueue(samples, token: token) else {
+            self.finishSpeech()
+            return
+          }
+        }
+      }
     }
+  }
+
+  nonisolated static func playable(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    let source = buffer.format
+    guard buffer.frameLength > 0, source.channelCount > 0, source.sampleRate > 0,
+      let format = AVAudioFormat(
+        standardFormatWithSampleRate: source.sampleRate, channels: source.channelCount),
+      let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength),
+      let converter = AVAudioConverter(from: source, to: format)
+    else { return nil }
+    do {
+      try converter.convert(to: output, from: buffer)
+      return output.frameLength > 0 ? output : nil
+    } catch {
+      return nil
+    }
+  }
+
+  private func enqueue(_ buffer: AVAudioPCMBuffer, token: Int) -> Bool {
+    if player == nil {
+      let output = AVAudioEngine()
+      let node = AVAudioPlayerNode()
+      output.attach(node)
+      output.connect(node, to: output.mainMixerNode, format: buffer.format)
+      node.installTap(onBus: 0, bufferSize: 1024, format: nil) { @Sendable [weak self] buffer, _ in
+        self?.meter(buffer, token: token)
+      }
+      playback = output
+      player = node
+      do { try output.start() } catch { return false }
+    }
+    guard let player, playback?.isRunning == true,
+      player.outputFormat(forBus: 0) == buffer.format
+    else { return false }
+    pending += 1
+    player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) {
+      @Sendable [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self, self.generation == token else { return }
+        self.pending -= 1
+        self.finishIfDrained()
+      }
+    }
+    if !player.isPlaying { player.play() }
+    return true
+  }
+
+  private func finishIfDrained() {
+    if synthesisEnded && pending == 0 { finishSpeech() }
+  }
+
+  private func finishSpeech() {
+    if enabled, authorized {
+      listen()
+    } else {
+      stop()
+    }
+  }
+
+  // Measure rendered audio, not synthesis callbacks, which can run far ahead of playback.
+  private nonisolated func meter(_ buffer: AVAudioPCMBuffer, token: Int) {
+    let value = Self.measure(buffer)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.generation == token else { return }
+      self.level = value
+    }
+  }
+
+  nonisolated static func measure(_ buffer: AVAudioPCMBuffer) -> Double {
+    guard let samples = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
+    let stride = buffer.stride
+    var power = 0.0
+    for channel in 0..<Int(buffer.format.channelCount) {
+      for frame in 0..<Int(buffer.frameLength) {
+        let sample = Double(samples[channel][frame * stride])
+        power += sample * sample
+      }
+    }
+    // Map mean square power from -55 dBFS (room noise) to 0 dBFS.
+    guard power.isFinite, power > 0 else { return 0 }
+    let mean = power / (Double(buffer.frameLength) * Double(buffer.format.channelCount))
+    return min(1, max(0, 1 + 10 * log10(mean) / 55))
   }
 }
