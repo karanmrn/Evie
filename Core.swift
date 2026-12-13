@@ -225,6 +225,17 @@ struct ExactIndex {
     self.byteBudget = max(0, min(byteBudget, Self.maxBudget))
   }
 
+  // Refresh can delete a note while Notes is closed. Drop its cached content
+  // immediately instead of waiting for the next query.
+  mutating func prune(_ notes: [Note]) {
+    guard !entries.isEmpty else { return }
+    var stale = Set(entries.keys)
+    for note in notes where entries[note.id]?.hasSource(note.text) == true {
+      stale.remove(note.id)
+    }
+    for id in stale { remove(id) }
+  }
+
   mutating func matches(_ query: RecallQuery, notes: [Note]) -> [Note] {
     let keys = Set(query.terms)
     var unseen = Set(entries.keys)

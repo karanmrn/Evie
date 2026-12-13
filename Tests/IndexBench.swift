@@ -66,6 +66,8 @@ import Foundation
     let warm = measure { index.matches($0, notes: notes) }
     precondition(firstResult == baseline.results[0] && warm.results == baseline.results)
     precondition(index.cachedBytes > 0)
+    index.prune([])
+    precondition(index.cachedBytes == 0)
     let format =
       "2,000 notes / 40 distinct queries: scan %.2f ms, warm index %.2f ms (%.1fx), "
       + "cold first query %.2f ms"

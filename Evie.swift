@@ -14,15 +14,19 @@ import SwiftUI
   @Published var topic = ""
   @Published var revealed = false
   @Published var notes = [Note]() {
-    didSet { lastSearch = nil }
+    didSet {
+      lastSearch = nil
+      tokenIndex.prune(notes)
+    }
   }
   // The panel redraws for streaming text and edits unrelated to search. Retain
   // one result; resolving the date window on each read handles local midnight.
+  private var tokenIndex = ExactIndex()
   private var lastSearch: (query: RecallQuery, matches: [Note])?
   var matchingNotes: [Note] {
     guard let query = parseRecallQuery(topic, now: Date()) else { return [] }
     if let lastSearch, lastSearch.query == query { return lastSearch.matches }
-    let matches = exactMatches(query, notes)
+    let matches = tokenIndex.matches(query, notes: notes)
     lastSearch = (query, matches)
     return matches
   }
@@ -415,6 +419,8 @@ import SwiftUI
     }
   }
   func halt() {
+    tokenIndex = ExactIndex()
+    lastSearch = nil
     typedExchange = nil
     jobIsSpoken = false
     discovery?.cancel()
