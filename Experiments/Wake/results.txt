@@ -1,0 +1,70 @@
+Development: voice, case, baseline, MFCC
+Daniel   clean            0.68160 0.52064
+Daniel   fast             0.64131 0.49143
+Daniel   10dB             0.65377 0.38098
+Daniel   Hey Siri         0.56907 0.32633
+Daniel   Siri             0.56452 0.28271
+Daniel   Evie             0.61502 0.42227
+Daniel   Hey Ivy          0.68851 0.51052
+Daniel   Hey Stevie       0.61983 0.39090
+Daniel   Hey Eva          0.61439 0.44555
+Daniel   What time is it  0.68117 0.41853
+Karen    clean            0.81672 0.77305
+Karen    fast             0.79633 0.73892
+Karen    10dB             0.81335 0.43890
+Karen    Hey Siri         0.75809 0.56032
+Karen    Siri             0.67614 0.54568
+Karen    Evie             0.70514 0.68797
+Karen    Hey Ivy          0.77095 0.62980
+Karen    Hey Stevie       0.72965 0.68013
+Karen    Hey Eva          0.81540 0.60473
+Karen    What time is it  0.84757 0.54839
+-        silence          0.00000 0.00000
+-        white            0.42004 0.00000
+baseline @ 0.85: misses 6/6 ['Daniel:clean', 'Daniel:fast', 'Daniel:10dB', 'Karen:clean', 'Karen:fast', 'Karen:10dB']; false positives 0/16 []
+MFCC @ 0.69: misses 4/6 ['Daniel:clean', 'Daniel:fast', 'Daniel:10dB', 'Karen:10dB']; false positives 0/16 []
+Held out: voice, case, baseline, MFCC
+Moira    clean            0.75207 0.79107
+Moira    fast             0.72380 0.77759
+Moira    10dB             0.73466 0.44001
+Moira    Hey Siri         0.73755 0.56384
+Moira    Siri             0.72636 0.55264
+Moira    Evie             0.74946 0.68889
+Moira    Hey Ivy          0.69045 0.52396
+Moira    Hey Stevie       0.74687 0.69007
+Moira    Hey Eva          0.73572 0.63655
+Moira    What time is it  0.78549 0.44237
+Rishi    clean            0.84100 0.50769
+Rishi    fast             0.81383 0.50562
+Rishi    10dB             0.83670 0.29298
+Rishi    Hey Siri         0.71483 0.41751
+Rishi    Siri             0.69673 0.42044
+Rishi    Evie             0.68097 0.42944
+Rishi    Hey Ivy          0.79438 0.43646
+Rishi    Hey Stevie       0.68658 0.41748
+Rishi    Hey Eva          0.75791 0.42392
+Rishi    What time is it  0.77279 0.33218
+Tessa    clean            0.89450 0.78816
+Tessa    fast             0.85561 0.75583
+Tessa    10dB             0.88147 0.38874
+Tessa    Hey Siri         0.74639 0.53302
+Tessa    Siri             0.75357 0.54024
+Tessa    Evie             0.69159 0.64134
+Tessa    Hey Ivy          0.83988 0.62116
+Tessa    Hey Stevie       0.71417 0.62957
+Tessa    Hey Eva          0.86946 0.69996
+Tessa    What time is it  0.86667 0.58614
+Fred     clean            0.85569 0.57314
+Fred     fast             0.75095 0.50893
+Fred     10dB             0.84282 0.35691
+Fred     Hey Siri         0.72972 0.30380
+Fred     Siri             0.71422 0.30025
+Fred     Evie             0.77798 0.49803
+Fred     Hey Ivy          0.81650 0.42942
+Fred     Hey Stevie       0.70989 0.47634
+Fred     Hey Eva          0.85244 0.50679
+Fred     What time is it  0.79016 0.31754
+-        silence          0.00000 0.00000
+-        white            0.42478 0.00000
+baseline @ 0.85: misses 8/12 ['Moira:clean', 'Moira:fast', 'Moira:10dB', 'Rishi:clean', 'Rishi:fast', 'Rishi:10dB', 'Fred:fast', 'Fred:10dB']; false positives 3/30 ['Tessa:Hey Eva', 'Tessa:What time is it', 'Fred:Hey Eva']
+MFCC @ 0.69: misses 8/12 ['Moira:10dB', 'Rishi:clean', 'Rishi:fast', 'Rishi:10dB', 'Tessa:10dB', 'Fred:clean', 'Fred:fast', 'Fred:10dB']; false positives 2/30 ['Moira:Hey Stevie', 'Tessa:Hey Eva']
