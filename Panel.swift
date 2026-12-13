@@ -51,7 +51,7 @@ struct Panel: View {
   private var hasDraft: Bool { !c.input.isEmpty || c.review }
   private var canStopReply: Bool { voice.isSpeaking || (!c.scanning && c.job != nil) }
   private var stopShortcut: KeyboardShortcut {
-    KeyboardShortcut(".", modifiers: [.command, .shift])
+    KeyboardShortcut("k", modifiers: .command)
   }
 
   func stopReply() {
@@ -124,9 +124,9 @@ struct Panel: View {
       } else if voice.dictating {
         Text("Finish to review your words. Nothing sends automatically.")
       } else if voice.isSpeaking {
-        Text("Mic paused · ⌘⇧. stops the reply.")
+        Text("Mic paused · ⌘K stops the reply.")
       } else if voiceBusy {
-        Text("Preparing a reply… · ⌘⇧. to stop")
+        Text("Preparing a reply… · ⌘K to stop")
       } else {
         Text(
           hasDraft
@@ -174,7 +174,7 @@ struct Panel: View {
             .keyboardShortcut(stopShortcut)
             .buttonStyle(.plain).foregroundStyle(peach)
             .fixedSize()
-            .help("Stop the reply without starting the microphone (⌘⇧.)")
+            .help("Stop the reply without starting the microphone (⌘K)")
             .accessibilityHint("Cancels the reply and leaves the microphone off.")
         }
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
