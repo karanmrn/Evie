@@ -402,8 +402,9 @@ private final class VoiceLifecycleObservers {
       MainActor.assumeIsolated { interrupt(.microphoneChanged) }
     }
     // Watch the default input Evie uses, not unrelated output or device-list changes.
-    observesInput = AudioObjectAddPropertyListenerBlock(
-      system, &inputAddress, .main, inputChange) == noErr
+    observesInput =
+      AudioObjectAddPropertyListenerBlock(
+        system, &inputAddress, .main, inputChange) == noErr
   }
 
   deinit {
