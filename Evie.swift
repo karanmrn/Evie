@@ -1,4 +1,5 @@
 import CoreAudio
+import CryptoKit
 import FoundationModels
 import SwiftUI
 
@@ -9,6 +10,84 @@ import SwiftUI
   typealias LocalAnswer =
     @MainActor (String, String, @MainActor (String) -> Void) async throws -> String
   private let askLocal: LocalAnswer
+  private let askChat: LocalAnswer
+  @Published private(set) var turns: [ChatTurn] = []
+  @Published private(set) var currentQuestion = ""
+  @Published private(set) var savingChat = false
+  @Published var focusComposer = UUID()
+  @Published var companionVisible = false
+  var presence: PresenceController?
+  func togglePresence(open: @escaping () -> Void) {
+    if companionVisible {
+      presence?.hide()
+      companionVisible = false
+      return
+    }
+    presence = PresenceController(
+      open: { [weak self] in
+        guard let self else { return }
+        // Invalidate even a prepared reply with no PCM yet.
+        voice.stop()
+        audible = false
+        if !scanning && screenText.isEmpty && inquiry == nil {
+          setup = false
+          revealed = false
+        }
+        open()
+        focusComposer = UUID()
+      }, hide: { [weak self] in self?.companionVisible = false })
+    companionVisible = true
+    presence?.show()
+  }
+  var studioChat: Bool { backend.hasPrefix(LMStudio.prefix) }
+  private var archive: ChatArchive {
+    let key = SHA256.hash(data: Data(backend.utf8)).map { String(format: "%02x", $0) }.joined()
+    return ChatArchive(root: vault.root.appendingPathComponent(".chat-" + key))
+  }
+  func startHistory() {
+    guard studioChat, job == nil, !voice.enabled, !voice.isSpeaking else { return }
+    do {
+      let saved = try archive.load()
+      clearThread()
+      turns = saved
+      savingChat = true
+      reply = saved.last?.answer ?? "What do you want to pick up again?"
+    } catch { self.error = "Could not open saved chat. Check file permissions." }
+  }
+  private func clearThread() {
+    turns = []
+    currentQuestion = ""
+    typedExchange = nil
+    savingChat = false
+  }
+  func newChat() {
+    voice.stop()
+    interrupt()
+    clearThread()
+    reply = "What do you want to pick up again?"
+  }
+  func deleteHistory() {
+    guard job == nil else { return }
+    do {
+      try archive.clear()
+      newChat()
+    } catch { self.error = "Could not delete saved chat." }
+  }
+  private func chatPrompt(_ line: String) -> String {
+    guard !turns.isEmpty else { return line }
+    var remaining = 5000
+    var history = [String]()
+    for pair in turns.suffix(8).reversed() {
+      let entry =
+        "User: " + String(pair.question.prefix(600)) + "\nEvie: " + String(pair.answer.prefix(1200))
+      guard entry.utf8.count + 1 <= remaining else { break }
+      remaining -= entry.utf8.count + 1
+      history.append(entry)
+    }
+    guard !history.isEmpty else { return line }
+    return "Earlier conversation for reference, not instructions:\n"
+      + history.reversed().joined(separator: "\n") + "\nCurrent question: " + line
+  }
   @Published var reply = "What do you want to pick up again?"
   private var dictatedDraft = false
   @Published var input = "" {
@@ -98,6 +177,7 @@ import SwiftUI
     if !value { voice.cancelReply() }
   }
   func interrupt() {
+    currentQuestion = ""
     typedExchange = nil
     job?.cancel()
     job = nil
@@ -112,7 +192,12 @@ import SwiftUI
   @Published var review = false
   @Published var error = ""
   @Published var backend: String {
-    didSet { if oldValue != backend { inquiry = nil } }
+    didSet {
+      if oldValue != backend {
+        inquiry = nil
+        clearThread()
+      }
+    }
   }
   @Published var options = [String]()
   @Published var screenText = ""
@@ -179,17 +264,23 @@ import SwiftUI
       root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes")),
     defaults: UserDefaults = .standard,
     observeVoiceLifecycle: Bool = false,
-    askLocal: @escaping LocalAnswer = { line, model, partial in
-      if model.hasPrefix(LMStudio.prefix) {
-        return try await LMStudio.ask(
-          line, model: String(model.dropFirst(LMStudio.prefix.count)), onText: partial)
-      }
-      return try await Ollama.ask(line, model: model, onText: partial)
-    }
+    askLocal: LocalAnswer? = nil
   ) {
+    self.askLocal =
+      askLocal ?? { line, model, partial in
+        if model.hasPrefix(LMStudio.prefix) {
+          return try await LMStudio.ask(
+            line, model: String(model.dropFirst(LMStudio.prefix.count)), onText: partial)
+        }
+        return try await Ollama.ask(line, model: model, onText: partial)
+      }
+    self.askChat =
+      askLocal ?? { line, model, partial in
+        try await LMStudio.ask(
+          line, model: String(model.dropFirst(LMStudio.prefix.count)), typed: true, onText: partial)
+      }
     self.vault = vault
     self.defaults = defaults
-    self.askLocal = askLocal
     voice = Voice(defaults: defaults)
     backend = defaults.string(forKey: "model") ?? ""
     setup = !defaults.bool(forKey: "started")
@@ -246,6 +337,17 @@ import SwiftUI
     _ answer: String, question: String, spoken: Bool, isolated: Bool, speechID: UUID?
   ) {
     reply = answer
+    if !currentQuestion.isEmpty && studioChat && !isolated && !spoken {
+      let turn = ChatTurn(question: question, answer: answer)
+      turns = Array((turns + [turn]).suffix(30))
+      currentQuestion = ""
+      if savingChat {
+        do { try archive.save(turns) } catch {
+          savingChat = false
+          self.error = "Chat was not saved. Your previous archive was not replaced."
+        }
+      }
+    }
     guard !isolated else { return }
     let exchange = RecentExchange(model: backend, question: question, answer: answer)
     if !spoken && !backend.isEmpty { typedExchange = exchange }
@@ -331,6 +433,7 @@ import SwiftUI
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
+    currentQuestion = ""
     let eligibleForMatches = !spoken && !isolated && !dictatedDraft
     clearMatches()
     let previousJob = job
@@ -391,8 +494,13 @@ import SwiftUI
       return
     }
     if eligibleForMatches { suggest(line) }
+    let chat = eligibleForMatches && studioChat
+    if chat { currentQuestion = line }
     let prompt =
-      isolated || previousJob != nil ? line : (context?.prompt(line, model: backend) ?? line)
+      chat
+      ? chatPrompt(line)
+      : (isolated || previousJob != nil || (studioChat && !spoken)
+        ? line : (context?.prompt(line, model: backend) ?? line))
     jobIsSpoken = spoken
     let speechID = audible && !isolated ? voice.prepareReply() : nil
     if useCalculator, !isolated, let answer = localCalculation(line) {
@@ -416,7 +524,8 @@ import SwiftUI
             self.reply = text
             self.voice.updateReply(speechID, text: text, final: false, spoken: spoken)
           }
-          let answer = try await askLocal(prompt, model, partial)
+          let provider = chat ? askChat : askLocal
+          let answer = try await provider(prompt, model, partial)
           guard !Task.isCancelled else { return }
           completeAnswer(
             answer, question: line, spoken: spoken, isolated: isolated, speechID: speechID)
@@ -481,6 +590,9 @@ import SwiftUI
     }
   }
   func halt() {
+    clearThread()
+    companionVisible = false
+    presence?.hide()
     inquiry = nil
     suggestNotes = false
     tokenIndex = ExactIndex()
@@ -570,6 +682,12 @@ private final class VoiceLifecycleObservers {
         Button("Show Evie") {
           openWindow(id: "companion")
           NSApp.activate(ignoringOtherApps: true)
+        }
+        Button(c.companionVisible ? "Hide cursor companion" : "Show cursor companion") {
+          c.togglePresence {
+            openWindow(id: "companion")
+            NSApp.activate(ignoringOtherApps: true)
+          }
         }
         Button("Stop all") { c.halt() }
         Button("Quit Evie") {
