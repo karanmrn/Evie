@@ -11,3 +11,8 @@ test:
 	.build/tests
 run: build
 	open $(APP)
+
+.PHONY: test-context
+test: test-context
+test-context:
+	python3 Tests/context.py
