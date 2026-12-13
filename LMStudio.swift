@@ -2,8 +2,8 @@ import Foundation
 
 enum LMStudio {
   static let prefix = "LM Studio · "
-  struct Catalog: Decodable {
-    struct Model: Decodable {
+  struct Catalog: Decodable, Sendable {
+    struct Model: Decodable, Sendable {
       struct Capabilities: Decodable {
         struct Reasoning: Decodable {
           let allowedOptions: [String]?
@@ -21,6 +21,51 @@ enum LMStudio {
     let models: [Model]
     var available: [Model] { models.filter { $0.type == "llm" && !$0.key.isEmpty } }
   }
+  actor CatalogCache {
+    private let ttl: Duration
+    private let load: @Sendable () async throws -> Catalog
+    private var snapshot: (models: [Catalog.Model], expiresAt: ContinuousClock.Instant)?
+
+    init(ttl: Duration = .seconds(15), load: @escaping @Sendable () async throws -> Catalog) {
+      self.ttl = ttl
+      self.load = load
+    }
+
+    // Discovery always hits the server, but its successful result can prime chat turns.
+    func discover() async throws -> Catalog {
+      try Task.checkCancellation()
+      let expiresAt = ContinuousClock.now.advanced(by: ttl)
+      let catalog: Catalog
+      do {
+        catalog = try await load()
+      } catch {
+        try Task.checkCancellation()
+        throw error
+      }
+      try Task.checkCancellation()
+      // A late response must not replace metadata from a newer request.
+      if snapshot.map({ $0.expiresAt <= expiresAt }) ?? true {
+        snapshot = (catalog.available, expiresAt)
+      }
+      return catalog
+    }
+
+    func model(_ key: String) async throws -> Catalog.Model {
+      try Task.checkCancellation()
+      if let snapshot, ContinuousClock.now < snapshot.expiresAt,
+        let match = snapshot.models.first(where: { $0.key == key })
+      {
+        return match
+      }
+      // Refresh once for expired metadata or a model absent from a fresh snapshot.
+      let catalog = try await discover()
+      guard let match = catalog.available.first(where: { $0.key == key }) else {
+        throw Problem.missing
+      }
+      return match
+    }
+  }
+
   struct Reply: Decodable {
     struct Item: Decodable {
       let type: String
@@ -69,7 +114,13 @@ enum LMStudio {
       throw Problem.server(status)
     } catch is CancellationError { throw CancellationError() } catch { throw Problem.unavailable }
   }
+  private static let catalogCache = CatalogCache { try await fetchCatalog() }
+
   static func catalog() async throws -> Catalog {
+    try await catalogCache.discover()
+  }
+
+  private static func fetchCatalog() async throws -> Catalog {
     try await send(URLRequest(url: URL(string: "http://127.0.0.1:1234/api/v1/models")!), timeout: 5)
   }
   static func event(_ line: String) throws -> LocalHTTP.Event {
@@ -102,10 +153,7 @@ enum LMStudio {
   static func ask(_ line: String, model: String, onText: @MainActor (String) -> Void = { _ in })
     async throws -> String
   {
-    let list = try await catalog()
-    guard let entry = list.available.first(where: { $0.key == model }) else {
-      throw Problem.missing
-    }
+    let entry = try await catalogCache.model(model)
     try Task.checkCancellation()
     var request = URLRequest(url: URL(string: "http://127.0.0.1:1234/api/v1/chat")!)
     request.httpMethod = "POST"
