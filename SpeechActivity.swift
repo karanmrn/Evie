@@ -1,3 +1,30 @@
+/// Shorten an armed question only after measured speech followed by a real
+/// endpoint and sustained quiet. Each frame still reaches recognition.
+struct TurnSilence {
+  private var ended = false
+  private var quiet: Duration = .zero
+
+  mutating func observe(rms: Double, duration: Duration, event: SpeechActivity.Event?) {
+    guard (0...0.002).contains(rms), duration > .zero, event != .speechStarted else {
+      ended = false
+      quiet = .zero
+      return
+    }
+    if event == .endpoint { ended = true }
+    quiet += duration
+  }
+
+  func ready(_ command: String) -> Bool {
+    guard ended, quiet >= .milliseconds(500) else { return false }
+    let words = command.lowercased().split { !$0.isLetter && !$0.isNumber }
+    guard words.count >= 5, let last = words.last else { return false }
+    return ![
+      "a", "an", "the", "and", "or", "but", "to", "for", "of", "from", "in", "with", "at", "on",
+      "by", "my", "your", "is", "are", "if", "then", "about", "that", "um", "uh",
+    ].contains(last)
+  }
+}
+
 /// Energy-based endpoint hints for one audio stream. Feed consecutive frame levels while
 /// continuing to deliver all audio to the recognizer. Energy alone cannot distinguish
 /// speech from sustained loud noise.

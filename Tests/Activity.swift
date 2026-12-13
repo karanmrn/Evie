@@ -5,6 +5,23 @@
     calibratedNoiseAndTransients()
     driftingNoise()
     invalidFrames()
+    var quiet = TurnSilence()
+    let complete = "Explain how rain forms in one sentence"
+    quiet.observe(rms: 0, duration: .seconds(1), event: nil)
+    precondition(!quiet.ready(complete))
+    quiet.observe(rms: 0.1, duration: .milliseconds(70), event: .speechStarted)
+    quiet.observe(rms: 0, duration: .milliseconds(260), event: .endpoint)
+    precondition(!quiet.ready(complete))
+    quiet.observe(rms: 0, duration: .milliseconds(250), event: nil)
+    precondition(quiet.ready(complete))
+    for partial in [
+      "", "hello", "Explain how rain forms in", "What is the weather like around the",
+      "How long is the trip and",
+    ] {
+      precondition(!quiet.ready(partial))
+    }
+    quiet.observe(rms: 0.01, duration: .milliseconds(15), event: nil)
+    precondition(!quiet.ready(complete))
     print(
       "PASS: speech activity in quiet, calibrated and drifting noise; pauses, reset and invalid frames"
     )
