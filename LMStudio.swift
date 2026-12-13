@@ -15,11 +15,20 @@ enum LMStudio {
       let type: String
       let key: String
       let capabilities: Capabilities?
+      struct Instance: Decodable {}
+      let loaded_instances: [Instance]?
+      let size_bytes: UInt64?
       var reasoning: String? {
         capabilities?.reasoning?.allowedOptions?.contains("off") == true ? "off" : nil
       }
     }
     let models: [Model]
+    func suggestion(memory: UInt64) -> Model? {
+      available.filter { model in
+        guard let bytes = model.size_bytes, bytes > 0, bytes <= memory / 2 else { return false }
+        return model.loaded_instances?.isEmpty == false
+      }.min { ($0.size_bytes ?? .max) < ($1.size_bytes ?? .max) }
+    }
     var available: [Model] { models.filter { $0.type == "llm" && !$0.key.isEmpty } }
   }
   struct Reply: Decodable {

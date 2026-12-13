@@ -81,6 +81,10 @@ Inspect the preview, including the full size view, and type a question or choose
 
 The original region is captured to a private temporary directory with best-effort cleanup. Evie re-renders just pixels in sRGB, limited to 1,440 pixels on the longer edge and 4 MiB. It does not watch the screen in the background or save the image or answer to the chat archive. For a manual smoke test with only synthetic shapes and a loaded Gemma model, see `Tests/VisionProbe.swift`.
 
+## Control Centre
+
+Use the sliders icon to open Models, Voice or Privacy. Choose a typed reply style or an installed English voice without a command. **Find LM Studio models** can point out the smallest loaded model reporting a positive file size at most half of physical memory. This is a snapshot from the local server, not a free-memory measurement, quality ranking or promise that loading will succeed. Evie never changes models based on that suggestion. Selecting a model manually stops active work.
+
 ## Typed response style
 
 Type `style brief` for shorter answers, `style detailed` for fuller explanations, or `style natural` to restore the default. Type `style` to check the setting. Evie handles these commands locally, outside chat history, and remembers the choice on this Mac across launches and model changes.

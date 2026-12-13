@@ -756,6 +756,18 @@ enum VoiceTrial: String, CaseIterable {
     handler?(command)
   }
 
+  private func label(_ voice: AVSpeechSynthesisVoice) -> String {
+    "\(voice.name) (\(voice.language))"
+  }
+  var voiceLabels: [String] {
+    Set(AVSpeechSynthesisVoice.speechVoices().filter(VoiceChoice.isEnglish).map(label)).sorted()
+  }
+  var currentVoiceLabel: String {
+    guard choice.identifier != nil, let voice = choice.selected(),
+      voice.identifier == choice.identifier
+    else { return "" }
+    return label(voice)
+  }
   func voiceCommand(_ line: String, typed: Bool) -> String? {
     guard typed else { return nil }
     let words = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
@@ -770,9 +782,6 @@ enum VoiceTrial: String, CaseIterable {
     } else {
       let voices = AVSpeechSynthesisVoice.speechVoices().filter(VoiceChoice.isEnglish)
         .sorted { $0.quality.rawValue > $1.quality.rawValue }
-      func label(_ voice: AVSpeechSynthesisVoice) -> String {
-        "\(voice.name) (\(voice.language))"
-      }
       let labels = Set(voices.map(label))
       if list {
         guard !labels.isEmpty else { return "No English voices installed." }
@@ -790,6 +799,7 @@ enum VoiceTrial: String, CaseIterable {
       }
       selection = match
     }
+    objectWillChange.send()
     choice.identifier = selection?.identifier
     defaults.set(choice.identifier, forKey: "speechVoiceIdentifier")
     preparedSpeech = false

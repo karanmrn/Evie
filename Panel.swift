@@ -485,6 +485,13 @@ struct QuickChat: View {
 }
 
 struct Panel: View {
+  enum Section: String, CaseIterable {
+    case models = "Models"
+    case voice = "Voice"
+    case privacy = "Privacy"
+  }
+  @State var section: Section = .models
+  @State private var voiceLabels = [String]()
   @State private var calibrating = false
   @State private var confirmHistory = false
   @State private var confirmDeletion = false
@@ -692,6 +699,111 @@ struct Panel: View {
     .accessibilityLabel("More options").help("Voice options, refresh notes and quit")
   }
 
+  @ViewBuilder private var modelSettings: some View {
+    Label("Local model", systemImage: "cpu").font(.headline).foregroundStyle(peach)
+    Picker("Model", selection: Binding(get: { c.backend }, set: { c.choose($0) })) {
+      Text("Apple Intelligence").tag("")
+      ForEach(Array(Set(c.options + [c.backend])).filter { !$0.isEmpty }.sorted(), id: \.self) {
+        Text($0).tag($0)
+      }
+    }.labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
+    if c.backend.isEmpty {
+      Text(
+        SystemLanguageModel.default.isAvailable
+          ? "Apple Intelligence is ready."
+          : "Apple Intelligence unavailable. Enable it in System Settings or use Ollama.")
+    }
+    HStack {
+      Button("Find LM Studio models") { c.discover(studio: true) }
+      Button("Find Ollama models") { c.discover() }
+    }
+    Text(
+      "Start LM Studio on port 1234 or Ollama on 11434. Only use trusted local servers. Switching stops active tasks."
+    ).font(.caption).foregroundStyle(.secondary)
+
+    if let advice = c.modelAdvice {
+      Text(advice).font(.callout)
+    }
+    Divider()
+    Label("Typed replies", systemImage: "text.alignleft").font(.headline).foregroundStyle(peach)
+    Picker("Reply style", selection: Binding(get: { c.responseStyle }, set: c.setStyle)) {
+      Text("Natural").tag(ResponseStyle.natural)
+      Text("Brief").tag(ResponseStyle.brief)
+      Text("Detailed").tag(ResponseStyle.detailed)
+    }.pickerStyle(.segmented).labelsHidden().disabled(c.job != nil)
+    Text("Changes reset Apple’s current conversation, not saved chats.").font(.caption)
+      .foregroundStyle(.secondary)
+
+  }
+  @ViewBuilder private var speechSettings: some View {
+    Label("Speaking voice", systemImage: "waveform").font(.headline).foregroundStyle(peach)
+    Picker(
+      "English voice",
+      selection: Binding(
+        get: { voice.currentVoiceLabel },
+        set: { value in
+          _ = voice.voiceCommand(value.isEmpty ? "voice default" : "voice " + value, typed: true)
+        })
+    ) {
+      Text("System fallback · Samantha preferred").tag("")
+      ForEach(voiceLabels, id: \.self) { Text($0).tag($0) }
+    }.labelsHidden().disabled(voiceBusy || voice.dictating)
+      .onAppear { voiceLabels = voice.voiceLabels }
+    microphoneRow
+    HStack {
+      Text("Speaking speed").bold().foregroundStyle(peach)
+      Spacer()
+      Text(String(format: "%.1f×", voice.speed)).monospacedDigit()
+      Button("Reset") { voice.speed = 1 }.disabled(abs(voice.speed - 1) < 0.001)
+    }
+    HStack {
+      Image(systemName: "tortoise")
+      Slider(value: $voice.speed, in: 0.5...1.5, step: 0.1).accessibilityLabel("Speaking speed")
+        .accessibilityValue(String(format: "%.1f times", voice.speed))
+      Image(systemName: "hare")
+      Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
+    }
+    HStack {
+      Text("Extra end-of-speech pause").bold().foregroundStyle(peach)
+      Spacer()
+      Text(String(format: "+%.1f s", voice.extraEndOfSpeechPause)).monospacedDigit()
+      Button("Reset") { voice.extraEndOfSpeechPause = 0 }
+        .disabled(voice.extraEndOfSpeechPause < 0.001)
+    }
+    Slider(value: $voice.extraEndOfSpeechPause, in: 0...1.5, step: 0.1)
+      .accessibilityLabel("Extra end-of-speech pause")
+      .accessibilityValue(String(format: "%.1f seconds", voice.extraEndOfSpeechPause))
+
+    Button("Calibrate voice") {
+      voice.stop()
+      calibrating = true
+    }.disabled(voiceBusy || voice.dictating || c.scanning)
+  }
+  @ViewBuilder private var privacySettings: some View {
+    Label("Context on this Mac", systemImage: "hand.raised").font(.headline).foregroundStyle(peach)
+    Toggle(
+      "App reminders · use active app ID",
+      isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
+    if c.watching {
+      Toggle("Show checkpoint badges by the cursor", isOn: $c.checkpointPrompts)
+        .disabled(!c.companionVisible)
+        .help(
+          "Enable the cursor companion first. A bookmark appears for recent checkpoints linked to the active app. No screen reading."
+        )
+    }
+    Toggle("Suggest notes for typed questions this session", isOn: $c.suggestNotes)
+      .help("Only a count appears. Notes stay on this Mac and are not sent to the model.")
+
+    Divider()
+    Label("What stays here", systemImage: "lock").font(.headline).foregroundStyle(peach)
+    Text(
+      "Notes and saved chats are plain text on this Mac. Suggested notes aren’t sent automatically. Review a selected image or notes before sharing them with a local model."
+    )
+    Text(
+      "Local servers may log requests. Stop all pauses listening and reminders, but does not delete saved data."
+    ).font(.callout).foregroundStyle(.secondary)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 9) {
@@ -738,74 +850,20 @@ struct Panel: View {
         }.buttonStyle(.plain).accessibilityLabel(c.setup ? "Close settings" : "Settings")
       }
       if c.setup {
-        HStack {
-          Text("Settings").font(.system(size: 25, weight: .medium, design: .serif))
-          Spacer()
-          Button("Calibrate voice") {
-            voice.stop()
-            calibrating = true
-          }.disabled(voiceBusy || voice.dictating || c.scanning)
-        }
-        Text("Intelligence").bold().foregroundStyle(peach)
-        Picker("Model", selection: Binding(get: { c.backend }, set: { c.choose($0) })) {
-          Text("Apple Intelligence").tag("")
-          ForEach(Array(Set(c.options + [c.backend])).filter { !$0.isEmpty }.sorted(), id: \.self) {
-            Text($0).tag($0)
-          }
-        }.labelsHidden()
-        if c.backend.isEmpty {
-          Text(
-            SystemLanguageModel.default.isAvailable
-              ? "Apple Intelligence is ready."
-              : "Apple Intelligence unavailable. Enable it in System Settings or use Ollama.")
-        }
-        HStack {
-          Button("Find LM Studio models") { c.discover(studio: true) }
-          Button("Find Ollama models") { c.discover() }
-        }
-        Text(
-          "Start LM Studio on port 1234 or Ollama on 11434. Only use trusted local servers. Switching stops active tasks."
-        ).font(.caption).foregroundStyle(.secondary)
-        Divider()
-        microphoneRow
-        HStack {
-          Text("Speaking speed").bold().foregroundStyle(peach)
-          Spacer()
-          Text(String(format: "%.1f×", voice.speed)).monospacedDigit()
-          Button("Reset") { voice.speed = 1 }.disabled(abs(voice.speed - 1) < 0.001)
-        }
-        HStack {
-          Image(systemName: "tortoise")
-          Slider(value: $voice.speed, in: 0.5...1.5, step: 0.1).accessibilityLabel("Speaking speed")
-            .accessibilityValue(String(format: "%.1f times", voice.speed))
-          Image(systemName: "hare")
-          Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
-        }
-        HStack {
-          Text("Extra end-of-speech pause").bold().foregroundStyle(peach)
-          Spacer()
-          Text(String(format: "+%.1f s", voice.extraEndOfSpeechPause)).monospacedDigit()
-          Button("Reset") { voice.extraEndOfSpeechPause = 0 }
-            .disabled(voice.extraEndOfSpeechPause < 0.001)
-        }
-        Slider(value: $voice.extraEndOfSpeechPause, in: 0...1.5, step: 0.1)
-          .accessibilityLabel("Extra end-of-speech pause")
-          .accessibilityValue(String(format: "%.1f seconds", voice.extraEndOfSpeechPause))
-        Toggle(
-          "App reminders · use active app ID",
-          isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
-        if c.watching {
-          Toggle("Show checkpoint badges by the cursor", isOn: $c.checkpointPrompts)
-            .disabled(!c.companionVisible)
-            .help(
-              "Enable the cursor companion first. A bookmark appears for recent checkpoints linked to the active app. No screen reading."
-            )
-        }
-        Toggle("Suggest notes for typed questions this session", isOn: $c.suggestNotes)
-          .help("Only a count appears. Notes stay on this Mac and are not sent to the model.")
-        if c.reply != "What do you want to pick up again?" {
-          Text(c.reply).font(.callout).lineLimit(3)
-        }
+        Text("Control Centre").font(.system(size: 27, weight: .medium, design: .serif))
+        Picker("Settings", selection: $section) {
+          ForEach(Section.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+        }.pickerStyle(.segmented).labelsHidden()
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            switch section {
+            case .models: modelSettings
+            case .voice: speechSettings
+            case .privacy: privacySettings
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+        }.frame(height: 352).background(
+          .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 18))
         Button("Done") {
           UserDefaults.standard.set(true, forKey: "started")
           c.setup = false
