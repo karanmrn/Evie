@@ -50,14 +50,41 @@ struct Vault {
   }
 }
 func search(_ query: String, _ notes: [Note]) -> [Note] {
+  search(query, notes, now: Date())
+}
+
+func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .current) -> [Note] {
   let stop = Set(
     "what did we decide about the a for and why was our on do you remember recall".split(
       separator: " "
     ).map(String.init))
-  let keys = query.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter {
-    !stop.contains($0)
+  func words(_ text: String) -> [String] {
+    text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
   }
-  return notes.filter { note in keys.allSatisfy { note.text.localizedCaseInsensitiveContains($0) } }
+
+  var terms = words(query)
+  var window: Range<Date>?
+  if terms.count >= 3, terms.last == "ago", ["month", "months"].contains(terms[terms.count - 2]) {
+    let count = terms[terms.count - 3]
+    let numbers = words("zero one two three four five six seven eight nine ten eleven twelve")
+    // Center on the calendar anniversary (e.g. August 31 -> February 29), not 30-day months.
+    guard let months = Int(count) ?? numbers.firstIndex(of: count), (1...1200).contains(months),
+      let target = calendar.date(byAdding: .month, value: -months, to: now),
+      let start = calendar.date(byAdding: .day, value: -15, to: calendar.startOfDay(for: target)),
+      let end = calendar.date(byAdding: .day, value: 16, to: calendar.startOfDay(for: target))
+    else { return [] }
+    window = start..<end
+    terms.removeLast(3)
+    if let modifier = terms.last, ["around", "roughly", "approximately"].contains(modifier) {
+      terms.removeLast()
+    }
+  }
+
+  let keys = Set(terms).subtracting(stop)
+  return notes.filter { note in
+    if let window, !window.contains(note.date) { return false }
+    return keys.isEmpty || keys.isSubset(of: words(note.text))
+  }.sorted { $0.date > $1.date }
 }
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
   notes.first { $0.app == app && now.timeIntervalSince($0.date) >= 90 * 86400 }
