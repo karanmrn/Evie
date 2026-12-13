@@ -93,6 +93,21 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
         "ambient", "post-voice", "screen-secret", "post-screen", "new start",
       ])
     chat.halt()
+    chat.submit("What is 12 plus 34?")
+    precondition(chat.reply == "46" && chat.job == nil && prompts.count == 8)
+    chat.submit("Explain that result")
+    await chat.job?.value
+    precondition(prompts.last?.contains("Evie: 46") == true)
+    chat.submit("2 + 3", isolated: true)
+    await chat.job?.value
+    precondition(prompts.last == "2 + 3")
+    chat.voice.enabled = true
+    chat.submit("14:35 plus 50 minutes", spoken: true)
+    precondition(chat.reply == "15:25" && chat.job == nil && prompts.count == 10)
+    chat.submit("typed after speech")
+    await chat.job?.value
+    precondition(prompts.last == "typed after speech")
+    chat.halt()
     var resumeAnswer: CheckedContinuation<Void, Never>?
     let delayed = Companion(
       vault: Vault(root: root), defaults: defaults,

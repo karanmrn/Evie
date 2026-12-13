@@ -9,13 +9,15 @@ import SwiftUI
     let prompt: String
     let expected: String
     let answer: String
+    let route: String
     let firstMS: Int?
     let totalMS: Int
   }
   @MainActor static func main() async throws {
     let arguments = Array(CommandLine.arguments.dropFirst())
     let extended = arguments.contains("--extended")
-    let modelArguments = arguments.filter { $0 != "--extended" }
+    let routed = arguments.contains("--routed")
+    let modelArguments = arguments.filter { !["--extended", "--routed"].contains($0) }
     guard modelArguments.count == 1 else { exit(2) }
     let model = modelArguments[0]
     var cases = [
@@ -140,8 +142,9 @@ import SwiftUI
         if id != "followup" { c.halt() }
         let start = ContinuousClock.now
         func elapsed() -> Int { Int((start.duration(to: .now) / .milliseconds(1)).rounded()) }
-        c.submit(prompt)
-        var first: Int?
+        c.submit(prompt, useCalculator: routed)
+        let immediate = c.job == nil
+        var first: Int? = immediate ? elapsed() : nil
         let sub = c.$reply.dropFirst().sink { text in
           if first == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             first = elapsed()
@@ -150,8 +153,9 @@ import SwiftUI
         await c.job?.value
         sub.cancel()
         let trial = Trial(
-          model: model, round: round, id: id, prompt: prompt, expected: expected, answer: c.reply,
-          firstMS: first, totalMS: elapsed())
+          model: routed ? "Evie + " + model : model, round: round, id: id, prompt: prompt,
+          expected: expected, answer: c.reply,
+          route: immediate ? "local" : "provider", firstMS: first, totalMS: elapsed())
         print(String(decoding: try JSONEncoder().encode(trial), as: UTF8.self))
       }
     }
