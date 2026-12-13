@@ -11,6 +11,13 @@ import Foundation
     precondition(voice.endOfSpeechPauseMilliseconds(for: "") == 700)
     precondition(voice.endOfSpeechPauseMilliseconds(for: "hello") == 800)
     precondition(!voice.followUp)
+    precondition(voice.canDictate)
+    precondition(!voice.isSpeaking)
+    voice.state = "Speaking · mic paused"
+    precondition(!voice.canDictate && voice.isSpeaking)
+    voice.state = "Requesting access…"
+    precondition(!voice.canDictate)
+    voice.stop()
     voice.followUp = true
     let cancelled = voice.prepareReply()
     voice.stop()
