@@ -31,10 +31,41 @@ import Speech
   private var installed = false
   var shouldAcknowledge: () -> Bool = { false }
   private var resumeArmed = false
+  @Published private(set) var wakeCheck: String?
+  private var checkTimeout: Task<Void, Never>?
+  func endCheck() {
+    if wakeCheck != nil {
+      // Never deliver a partial diagnostic transcript after closing the check.
+      turn?.cancel()
+      turn = nil
+      wakeCheck = nil
+      if enabled && authorized && recognition != nil { listen() }
+    }
+    checkTimeout?.cancel()
+    checkTimeout = nil
+    wakeCheck = nil
+  }
+  func checkWake() {
+    guard enabled, authorized else { return }
+    endCheck()
+    listen()
+    guard enabled else { return }
+    wakeCheck = "Say “Hey Evie”. Local transcript visible for 12 seconds."
+    checkTimeout = Task {
+      try? await Task.sleep(for: .seconds(12))
+      if !Task.isCancelled { endCheck() }
+    }
+  }
+  func askNow() {
+    guard enabled, authorized else { return }
+    endCheck()
+    listen(armed: true)
+  }
   var receive: ((String) -> Void)?
 
   func stop(_ message: String = "Mic off") {
     pause()
+    endCheck()
     authorized = false
     enabled = false
     state = message
@@ -95,7 +126,7 @@ import Speech
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = true
-    request.contextualStrings = ["Evie", "Hey Evie"]
+    request.contextualStrings = ["Evie", "Hey Evie", "Hey Evie how are you", "Okay Evie"]
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -123,8 +154,15 @@ import Speech
         if error != nil {
           self.stop("Speech ended · tap to retry")
         } else if let result {
+          let transcripts = result.transcriptions.prefix(3).map {
+            $0.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
+          }
+          let match = wakeCommand(transcripts)
+          if self.wakeCheck != nil, let first = transcripts.first, !first.isEmpty {
+            self.wakeCheck = (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
+          }
           self.updateTurn(
-            result.bestTranscription.formattedString, final: result.isFinal,
+            result.bestTranscription.formattedString, match: match, final: result.isFinal,
             acceptsFollowUp: armed && clock.now < deadline, token: token)
         }
       }
@@ -137,14 +175,16 @@ import Speech
     state = armed ? "Listening for your question…" : "Listening locally · say Hey Evie"
   }
 
-  private func updateTurn(_ transcript: String, final: Bool, acceptsFollowUp: Bool, token: Int) {
+  private func updateTurn(
+    _ transcript: String, match: String?, final: Bool, acceptsFollowUp: Bool, token: Int
+  ) {
     let phrase = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
     if turn == nil, !phrase.isEmpty {
       // The wake window applies to the start of the recognized phrase, not its final revision.
       followUpInProgress = acceptsFollowUp
     }
     if phrase.isEmpty, turn == nil, !final { return }
-    let command = phrase.isEmpty ? nil : address(phrase) ?? (followUpInProgress ? phrase : nil)
+    let command = phrase.isEmpty ? nil : match ?? (followUpInProgress ? phrase : nil)
     turn?.cancel()
     if final {
       finishTurn(command, token: token)
@@ -160,6 +200,10 @@ import Speech
 
   private func finishTurn(_ command: String?, token: Int) {
     guard generation == token, enabled else { return }
+    if wakeCheck != nil {
+      if command != nil && shouldAcknowledge() { speak("I'm here.") } else { listen() }
+      return
+    }
     if command == "", shouldAcknowledge() {
       speak("I'm here.", armAfter: true)
       return

@@ -54,6 +54,7 @@ struct Panel: View {
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
           .secondary)
         Button {
+          voice.endCheck()
           c.setup.toggle()
         } label: {
           Image(systemName: c.setup ? "xmark" : "slider.horizontal.3").frame(width: 30, height: 30)
@@ -125,6 +126,20 @@ struct Panel: View {
             Label("Read region", systemImage: "viewfinder")
           }.disabled(c.scanning || !c.input.isEmpty)
         }.buttonStyle(.borderless)
+        if voice.enabled {
+          HStack {
+            Button("Ask now") { voice.askNow() }
+              .disabled(!c.input.isEmpty || c.review)
+            Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
+              if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
+            }
+            Spacer()
+            Text(c.audible ? "Say “Hey Evie”" : "Replies muted").foregroundStyle(.secondary)
+          }
+          if let check = voice.wakeCheck {
+            Text(check).font(.callout).foregroundStyle(peach).lineLimit(2)
+          }
+        }
         if c.scanning || !c.screenText.isEmpty {
           Text(c.reply)
           if !c.screenText.isEmpty {
@@ -237,6 +252,7 @@ struct Panel: View {
     ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
       c.refresh()
     }.onDisappear {
+      voice.endCheck()
       c.revealed = false
       if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
     }
