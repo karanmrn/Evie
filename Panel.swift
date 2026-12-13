@@ -49,30 +49,55 @@ struct Panel: View {
   var model: String { c.backend.isEmpty ? "Apple Intelligence" : c.backend }
   private var voiceBusy: Bool { voice.isSpeaking || c.job != nil }
   private var hasDraft: Bool { !c.input.isEmpty || c.review }
+  private var canStopReply: Bool { voice.isSpeaking || (!c.scanning && c.job != nil) }
+  private var stopShortcut: KeyboardShortcut {
+    KeyboardShortcut("k", modifiers: .command)
+  }
+
+  func stopReply() {
+    guard canStopReply else { return }
+    // An enabled mic doesn't identify a spoken turn. Stop first: interrupt() can
+    // otherwise arm recognition, including after a typed reply with voice enabled.
+    voice.stop()
+    c.interrupt()
+  }
 
   private var voiceControls: some View {
     VStack(spacing: 10) {
       HStack(spacing: 12) {
         Button {
-          if voice.dictating {
+          if canStopReply {
+            stopReply()
+          } else if voice.dictating {
             voice.finishDraft()
-          } else if voiceBusy || voice.enabled {
+          } else if voice.enabled {
             c.interrupt()
           } else {
             c.startTalking()
           }
         } label: {
           Label(
-            voice.dictating
-              ? "Finish draft"
-              : voiceBusy ? "Interrupt" : voice.enabled ? "Ask now" : "Talk to Evie",
+            canStopReply
+              ? "Stop reply"
+              : voice.dictating ? "Finish draft" : voice.enabled ? "Ask now" : "Talk to Evie",
             systemImage: voice.dictating || voiceBusy ? "stop.fill" : "waveform"
           )
           .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 46)
           .foregroundStyle(dusk).background(peach, in: Capsule())
         }.disabled(
-          voice.state == "Requesting access…" || (!voice.dictating && !voiceBusy && hasDraft))
-        if voice.enabled {
+          !canStopReply && (voice.state == "Requesting access…" || (!voice.dictating && hasDraft))
+        )
+        .keyboardShortcut(canStopReply ? stopShortcut : nil)
+        .accessibilityHint(canStopReply ? "Cancels the reply and leaves the microphone off." : "")
+        if voice.enabled && canStopReply && !hasDraft {
+          Button {
+            c.interrupt()
+          } label: {
+            Label("Ask instead", systemImage: "mic.fill")
+              .frame(minWidth: 126, minHeight: 46).background(.white.opacity(0.09), in: Capsule())
+          }
+          .help("Stop and listen for a new question for seven seconds.")
+        } else if voice.enabled {
           Button {
             voice.stop()
           } label: {
@@ -99,9 +124,9 @@ struct Panel: View {
       } else if voice.dictating {
         Text("Finish to review your words. Nothing sends automatically.")
       } else if voice.isSpeaking {
-        Text("Microphone paused during playback.")
+        Text("Mic paused · ⌘K stops the reply.")
       } else if voiceBusy {
-        Text("Preparing a reply…")
+        Text("Preparing a reply… · ⌘K to stop")
       } else {
         Text(
           hasDraft
@@ -144,6 +169,14 @@ struct Panel: View {
         Text(voice.state).font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
           horizontal: false, vertical: true)
         Spacer()
+        if canStopReply && (c.setup || c.scanning || !c.screenText.isEmpty) {
+          Button("Stop reply", action: stopReply)
+            .keyboardShortcut(stopShortcut)
+            .buttonStyle(.plain).foregroundStyle(peach)
+            .fixedSize()
+            .help("Stop the reply without starting the microphone (⌘K)")
+            .accessibilityHint("Cancels the reply and leaves the microphone off.")
+        }
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
           .secondary)
         Button {

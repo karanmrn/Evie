@@ -1,0 +1,237 @@
+Train: ['Samantha', 'Karen', 'Daniel', 'Tara', 'Aman', 'Kathy'] examples: 138
+Dev ['Moira', 'Fred']
+cutoff >= 0.5; accepted / total
+Fred/negative    3/16
+Fred/positive    5/6
+Moira/negative   0/16
+Moira/positive   2/6
+hard/10dB        3/10
+hard/clean       0/10
+negative         3/38
+noise/white      0/5
+other/10dB       0/2
+other/clean      0/2
+positive         7/12
+silence/clean    0/1
+siri/10dB        0/4
+siri/clean       0/4
+target/10dB      2/6
+target/145       2/4
+target/175       3/4
+target/215       2/4
+target/clean     5/6
+cutoff >= 0.6785811614680461; accepted / total
+Fred/negative    0/16
+Fred/positive    4/6
+Moira/negative   0/16
+Moira/positive   0/6
+hard/10dB        0/10
+hard/clean       0/10
+negative         0/38
+noise/white      0/5
+other/10dB       0/2
+other/clean      0/2
+positive         4/12
+silence/clean    0/1
+siri/10dB        0/4
+siri/clean       0/4
+target/10dB      2/6
+target/145       2/4
+target/175       2/4
+target/215       0/4
+target/clean     2/6
+voice | group | condition | phrase | wpm | score | accepted at dev cutoff
+Moira | target | clean | Hey Evie | 145 | 0.40224915375766834 | 0
+Moira | target | 10dB | Hey Evie | 145 | 0.012218331524480968 | 0
+Moira | target | clean | Hey Evie | 175 | 0.5502354351041862 | 0
+Moira | target | 10dB | Hey Evie | 175 | 0.02301553435742403 | 0
+Moira | target | clean | Hey Evie | 215 | 0.5738345539386026 | 0
+Moira | target | 10dB | Hey Evie | 215 | 0.045806766130946946 | 0
+Moira | siri | clean | Siri | 175 | 0.02092084026531632 | 0
+Moira | siri | 10dB | Siri | 175 | 0.01973538293713162 | 0
+Moira | siri | clean | Hey Siri | 175 | 0.004824406142285877 | 0
+Moira | siri | 10dB | Hey Siri | 175 | 0.0059984900199931525 | 0
+Moira | hard | clean | Hey Eva | 175 | 0.20351364476719508 | 0
+Moira | hard | 10dB | Hey Eva | 175 | 0.006467270329323732 | 0
+Moira | hard | clean | Hey Stevie | 175 | 0.008625513508046157 | 0
+Moira | hard | 10dB | Hey Stevie | 175 | 0.016839068725654383 | 0
+Moira | hard | clean | Hey Ivy | 175 | 0.002423733407792726 | 0
+Moira | hard | 10dB | Hey Ivy | 175 | 0.00358596614692396 | 0
+Moira | hard | clean | Evie | 175 | 0.05067613847279723 | 0
+Moira | hard | 10dB | Evie | 175 | 0.3136297044825121 | 0
+Moira | hard | clean | Hey easy | 175 | 0.2678360213420764 | 0
+Moira | hard | 10dB | Hey easy | 175 | 0.09092579016800709 | 0
+Moira | other | clean | What time is it | 175 | 0.0058372261675482 | 0
+Moira | other | 10dB | What time is it | 175 | 0.038870609999060154 | 0
+Fred | target | clean | Hey Evie | 145 | 0.6894698245367107 | 1
+Fred | target | 10dB | Hey Evie | 145 | 0.7201867778119241 | 1
+Fred | target | clean | Hey Evie | 175 | 0.7119540259604694 | 1
+Fred | target | 10dB | Hey Evie | 175 | 0.8939979838751783 | 1
+Fred | target | clean | Hey Evie | 215 | 0.523131847616974 | 0
+Fred | target | 10dB | Hey Evie | 215 | 0.37039185810077196 | 0
+Fred | siri | clean | Siri | 175 | 0.1956780634444409 | 0
+Fred | siri | 10dB | Siri | 175 | 0.1851984184115997 | 0
+Fred | siri | clean | Hey Siri | 175 | 0.05179693170540261 | 0
+Fred | siri | 10dB | Hey Siri | 175 | 0.040479691520470124 | 0
+Fred | hard | clean | Hey Eva | 175 | 0.3619582628776437 | 0
+Fred | hard | 10dB | Hey Eva | 175 | 0.6001287107069256 | 0
+Fred | hard | clean | Hey Stevie | 175 | 0.10298556740141693 | 0
+Fred | hard | 10dB | Hey Stevie | 175 | 0.06043649173102594 | 0
+Fred | hard | clean | Hey Ivy | 175 | 0.0979366712468248 | 0
+Fred | hard | 10dB | Hey Ivy | 175 | 0.12738535098361878 | 0
+Fred | hard | clean | Evie | 175 | 0.03433620246169839 | 0
+Fred | hard | 10dB | Evie | 175 | 0.678581161468046 | 0
+Fred | hard | clean | Hey easy | 175 | 0.24759415128351417 | 0
+Fred | hard | 10dB | Hey easy | 175 | 0.6727371021778558 | 0
+Fred | other | clean | What time is it | 175 | 0.05004617923714647 | 0
+Fred | other | 10dB | What time is it | 175 | 0.03182965855392068 | 0
+- | silence | clean | - | 0 | 0.3788797172044541 | 0
+- | noise | white | 0 | 0 | 0.008802653290093812 | 0
+- | noise | white | 1 | 0 | 0.005561564879798415 | 0
+- | noise | white | 2 | 0 | 0.006223046610760783 | 0
+- | noise | white | 3 | 0 | 0.004850422707806008 | 0
+- | noise | white | 4 | 0 | 0.004102324897389623 | 0
+Test ['Rishi', 'Tessa', 'Eddy (English (US))', 'Flo (English (US))']
+cutoff >= 0.5; accepted / total
+Eddy (English (US))/negative 3/16
+Eddy (English (US))/positive 6/6
+Flo (English (US))/negative 3/16
+Flo (English (US))/positive 6/6
+Rishi/negative   0/16
+Rishi/positive   3/6
+Tessa/negative   0/16
+Tessa/positive   4/6
+hard/10dB        3/20
+hard/clean       3/20
+negative         6/70
+noise/white      0/5
+other/10dB       0/4
+other/clean      0/4
+positive         19/24
+silence/clean    0/1
+siri/10dB        0/8
+siri/clean       0/8
+target/10dB      7/12
+target/145       7/8
+target/175       6/8
+target/215       6/8
+target/clean     12/12
+cutoff >= 0.6785811614680461; accepted / total
+Eddy (English (US))/negative 3/16
+Eddy (English (US))/positive 6/6
+Flo (English (US))/negative 1/16
+Flo (English (US))/positive 5/6
+Rishi/negative   0/16
+Rishi/positive   3/6
+Tessa/negative   0/16
+Tessa/positive   3/6
+hard/10dB        2/20
+hard/clean       2/20
+negative         4/70
+noise/white      0/5
+other/10dB       0/4
+other/clean      0/4
+positive         17/24
+silence/clean    0/1
+siri/10dB        0/8
+siri/clean       0/8
+target/10dB      5/12
+target/145       5/8
+target/175       6/8
+target/215       6/8
+target/clean     12/12
+voice | group | condition | phrase | wpm | score | accepted at dev cutoff
+Rishi | target | clean | Hey Evie | 145 | 0.8672578113597683 | 1
+Rishi | target | 10dB | Hey Evie | 145 | 0.3290720780690158 | 0
+Rishi | target | clean | Hey Evie | 175 | 0.8940741559137324 | 1
+Rishi | target | 10dB | Hey Evie | 175 | 0.4396576645779875 | 0
+Rishi | target | clean | Hey Evie | 215 | 0.8844528575547405 | 1
+Rishi | target | 10dB | Hey Evie | 215 | 0.3757509155425851 | 0
+Rishi | siri | clean | Siri | 175 | 0.02288518706715045 | 0
+Rishi | siri | 10dB | Siri | 175 | 0.04557318789999167 | 0
+Rishi | siri | clean | Hey Siri | 175 | 0.013621085283336876 | 0
+Rishi | siri | 10dB | Hey Siri | 175 | 0.007625445687259022 | 0
+Rishi | hard | clean | Hey Eva | 175 | 0.10484426273355753 | 0
+Rishi | hard | 10dB | Hey Eva | 175 | 0.0281532202000808 | 0
+Rishi | hard | clean | Hey Stevie | 175 | 0.02106777735119781 | 0
+Rishi | hard | 10dB | Hey Stevie | 175 | 0.006953926680854639 | 0
+Rishi | hard | clean | Hey Ivy | 175 | 0.016099144363305035 | 0
+Rishi | hard | 10dB | Hey Ivy | 175 | 0.011751995273889386 | 0
+Rishi | hard | clean | Evie | 175 | 0.012566607269861163 | 0
+Rishi | hard | 10dB | Evie | 175 | 0.13919138141683682 | 0
+Rishi | hard | clean | Hey easy | 175 | 0.24433759430929816 | 0
+Rishi | hard | 10dB | Hey easy | 175 | 0.09832107019673643 | 0
+Rishi | other | clean | What time is it | 175 | 0.21148341975265614 | 0
+Rishi | other | 10dB | What time is it | 175 | 0.008802822822420587 | 0
+Tessa | target | clean | Hey Evie | 145 | 0.9681749461793036 | 1
+Tessa | target | 10dB | Hey Evie | 145 | 0.5096929655845925 | 0
+Tessa | target | clean | Hey Evie | 175 | 0.9756265657741968 | 1
+Tessa | target | 10dB | Hey Evie | 175 | 0.06097913767767971 | 0
+Tessa | target | clean | Hey Evie | 215 | 0.9593365960392043 | 1
+Tessa | target | 10dB | Hey Evie | 215 | 0.13073458950904224 | 0
+Tessa | siri | clean | Siri | 175 | 0.07378697612805021 | 0
+Tessa | siri | 10dB | Siri | 175 | 0.02476654485693119 | 0
+Tessa | siri | clean | Hey Siri | 175 | 0.013577793312039899 | 0
+Tessa | siri | 10dB | Hey Siri | 175 | 0.020459120335368085 | 0
+Tessa | hard | clean | Hey Eva | 175 | 0.05301595567956417 | 0
+Tessa | hard | 10dB | Hey Eva | 175 | 0.02655168561639913 | 0
+Tessa | hard | clean | Hey Stevie | 175 | 0.1516491532867158 | 0
+Tessa | hard | 10dB | Hey Stevie | 175 | 0.009247405695064654 | 0
+Tessa | hard | clean | Hey Ivy | 175 | 0.029429858050923186 | 0
+Tessa | hard | 10dB | Hey Ivy | 175 | 0.053949969224008715 | 0
+Tessa | hard | clean | Evie | 175 | 0.009930326016177856 | 0
+Tessa | hard | 10dB | Evie | 175 | 0.03670299880455451 | 0
+Tessa | hard | clean | Hey easy | 175 | 0.30248482684627737 | 0
+Tessa | hard | 10dB | Hey easy | 175 | 0.2819904544098808 | 0
+Tessa | other | clean | What time is it | 175 | 0.19089023241075923 | 0
+Tessa | other | 10dB | What time is it | 175 | 0.021642434325044896 | 0
+Eddy (English (US)) | target | clean | Hey Evie | 145 | 0.9601963341187676 | 1
+Eddy (English (US)) | target | 10dB | Hey Evie | 145 | 0.9481486337597236 | 1
+Eddy (English (US)) | target | clean | Hey Evie | 175 | 0.9667075523391299 | 1
+Eddy (English (US)) | target | 10dB | Hey Evie | 175 | 0.9075555559254624 | 1
+Eddy (English (US)) | target | clean | Hey Evie | 215 | 0.9620123254901672 | 1
+Eddy (English (US)) | target | 10dB | Hey Evie | 215 | 0.8894437156040136 | 1
+Eddy (English (US)) | siri | clean | Siri | 175 | 0.09355515026738685 | 0
+Eddy (English (US)) | siri | 10dB | Siri | 175 | 0.08715987369790247 | 0
+Eddy (English (US)) | siri | clean | Hey Siri | 175 | 0.013654781114445467 | 0
+Eddy (English (US)) | siri | 10dB | Hey Siri | 175 | 0.003926827761491124 | 0
+Eddy (English (US)) | hard | clean | Hey Eva | 175 | 0.36687741281974906 | 0
+Eddy (English (US)) | hard | 10dB | Hey Eva | 175 | 0.8052722906794685 | 1
+Eddy (English (US)) | hard | clean | Hey Stevie | 175 | 0.014204738662489395 | 0
+Eddy (English (US)) | hard | 10dB | Hey Stevie | 175 | 0.004309755723853698 | 0
+Eddy (English (US)) | hard | clean | Hey Ivy | 175 | 0.04859360087619541 | 0
+Eddy (English (US)) | hard | 10dB | Hey Ivy | 175 | 0.16432491190111595 | 0
+Eddy (English (US)) | hard | clean | Evie | 175 | 0.08513668241032124 | 0
+Eddy (English (US)) | hard | 10dB | Evie | 175 | 0.2106618718111801 | 0
+Eddy (English (US)) | hard | clean | Hey easy | 175 | 0.726630476820658 | 1
+Eddy (English (US)) | hard | 10dB | Hey easy | 175 | 0.9109838609271029 | 1
+Eddy (English (US)) | other | clean | What time is it | 175 | 0.041929122669848676 | 0
+Eddy (English (US)) | other | 10dB | What time is it | 175 | 0.004187510982428726 | 0
+Flo (English (US)) | target | clean | Hey Evie | 145 | 0.95715093055775 | 1
+Flo (English (US)) | target | 10dB | Hey Evie | 145 | 0.6497884076473766 | 0
+Flo (English (US)) | target | clean | Hey Evie | 175 | 0.959097108130421 | 1
+Flo (English (US)) | target | 10dB | Hey Evie | 175 | 0.763713747637843 | 1
+Flo (English (US)) | target | clean | Hey Evie | 215 | 0.9670533185108661 | 1
+Flo (English (US)) | target | 10dB | Hey Evie | 215 | 0.7726593841083712 | 1
+Flo (English (US)) | siri | clean | Siri | 175 | 0.06241964029264814 | 0
+Flo (English (US)) | siri | 10dB | Siri | 175 | 0.02482893614854448 | 0
+Flo (English (US)) | siri | clean | Hey Siri | 175 | 0.15642397676861108 | 0
+Flo (English (US)) | siri | 10dB | Hey Siri | 175 | 0.006370360163505968 | 0
+Flo (English (US)) | hard | clean | Hey Eva | 175 | 0.21174104437123856 | 0
+Flo (English (US)) | hard | 10dB | Hey Eva | 175 | 0.5879683098985279 | 0
+Flo (English (US)) | hard | clean | Hey Stevie | 175 | 0.03120457120354077 | 0
+Flo (English (US)) | hard | 10dB | Hey Stevie | 175 | 0.0027749094147433927 | 0
+Flo (English (US)) | hard | clean | Hey Ivy | 175 | 0.03946257115265532 | 0
+Flo (English (US)) | hard | 10dB | Hey Ivy | 175 | 0.026541643044832485 | 0
+Flo (English (US)) | hard | clean | Evie | 175 | 0.5565559453151123 | 0
+Flo (English (US)) | hard | 10dB | Evie | 175 | 0.2894587666459958 | 0
+Flo (English (US)) | hard | clean | Hey easy | 175 | 0.7589941334011315 | 1
+Flo (English (US)) | hard | 10dB | Hey easy | 175 | 0.490449697787699 | 0
+Flo (English (US)) | other | clean | What time is it | 175 | 0.1230760420302397 | 0
+Flo (English (US)) | other | 10dB | What time is it | 175 | 0.005074319657495871 | 0
+- | silence | clean | - | 0 | 0.3788797172044541 | 0
+- | noise | white | 0 | 0 | 0.005586450217423634 | 0
+- | noise | white | 1 | 0 | 0.00286461611173426 | 0
+- | noise | white | 2 | 0 | 0.009410822177235783 | 0
+- | noise | white | 3 | 0 | 0.008746788513296277 | 0
+- | noise | white | 4 | 0 | 0.002749668584606479 | 0
