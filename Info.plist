@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.evie.companion</string>
+<key>CFBundleExecutable</key><string>Evie</string>
+<key>CFBundleName</key><string>Evie</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Listen locally for Evie and spoken requests while enabled.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Transcribe microphone audio on device while enabled.</string>
+</dict></plist>
