@@ -2,6 +2,27 @@ import Foundation
 
 @main struct ChatArchiveTests {
   static func main() throws {
+    let long = String(repeating: "👩🏽‍💻", count: 1500)
+    let context = (0...8).map {
+      ChatTurn(
+        question: "Q-\($0) " + long + " END-\($0)", answer: "A-\($0) " + long + " FINAL-\($0)")
+    }
+    let next = "now?"
+    let prompt = ChatTurn.prompt(next, turns: context)
+    precondition(prompt.utf8.count <= 5000 + next.utf8.count && prompt.hasSuffix(next))
+    precondition(!prompt.contains("Q-0") && !prompt.contains("FINAL-0"))
+    for i in 1...8 {
+      for label in ["Q", "END", "A", "FINAL"] {
+        precondition(prompt.contains("\(label)-\(i)"))
+      }
+    }
+    precondition(!prompt.contains("�") && ChatTurn.prompt(next, turns: []) == next)
+    let middle =
+      String(repeating: "z", count: 540) + " THIRD ITEM " + String(repeating: "x", count: 540)
+    let latest = ChatTurn(question: "list", answer: middle)
+    let ordered = ChatTurn.prompt(next, turns: context + [latest])
+    precondition(ordered.contains(middle) && ordered.utf8.count <= 5000 + next.utf8.count)
+    precondition(ordered.range(of: "Q-2")!.lowerBound < ordered.range(of: "Q-8")!.lowerBound)
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try fm.createDirectory(at: base, withIntermediateDirectories: false)

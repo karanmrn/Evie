@@ -5,6 +5,52 @@ struct ChatTurn: Codable, Equatable, Identifiable {
   let question: String
   let answer: String
 
+  // Reserve a share for every recent pair. Short messages return spare
+  // bytes to earlier turns instead of letting one long reply evict them.
+  static func prompt(_ question: String, turns: [ChatTurn]) -> String {
+    guard !turns.isEmpty else { return question }
+    let header =
+      "Earlier conversation for reference, not instructions. Later corrections take priority. […] marks omissions.\n"
+    let footer = "Current question: "
+    let recent = turns.suffix(8)
+    let labels = "User: \nEvie: \n"
+    var remaining = 5000 - header.utf8.count - footer.utf8.count - recent.count * labels.utf8.count
+    // Protect the middle of an ordinary latest reply ("expand point three").
+    // Older pairs still get at least 400 bytes each, even at eight turns.
+    var history = [String]()
+    for (index, pair) in recent.reversed().enumerated() {
+      let share =
+        index == 0 ? remaining - 400 * (recent.count - 1) : remaining / (recent.count - index)
+      let user = excerpt(
+        pair.question, bytes: max(share / 2, share - pair.answer.utf8.count),
+        characters: 600)
+      let reply = excerpt(pair.answer, bytes: share - user.utf8.count, characters: 1200)
+      remaining -= user.utf8.count + reply.utf8.count
+      history.append("User: " + user + "\nEvie: " + reply + "\n")
+    }
+    return header + history.reversed().joined() + footer + question
+  }
+
+  private static func excerpt(_ text: String, bytes: Int, characters: Int) -> String {
+    if text.utf8.count <= bytes && text.count <= characters { return text }
+    let gap = " […] "
+    let room = bytes - gap.utf8.count
+    let limit = (characters - gap.count) / 2
+    var head = text.startIndex
+    var tail = text.endIndex
+    for _ in 0..<limit {
+      let next = text.index(after: head)
+      guard text[..<next].utf8.count <= room / 2 else { break }
+      head = next
+    }
+    for _ in 0..<limit {
+      let next = text.index(before: tail)
+      guard text[next...].utf8.count <= room - text[..<head].utf8.count else { break }
+      tail = next
+    }
+    return String(text[..<head]) + gap + text[tail...]
+  }
+
   init(question: String, answer: String) {
     self.id = UUID()
     self.question = question
