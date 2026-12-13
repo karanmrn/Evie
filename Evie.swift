@@ -162,6 +162,23 @@ import SwiftUI
     input = text
     reply = "Review the words below. Edit them before sending."
   }
+  private var typedExchange: RecentExchange?
+
+  private func completeAnswer(
+    _ answer: String, question: String, spoken: Bool, isolated: Bool, speechID: UUID?
+  ) {
+    reply = answer
+    guard !isolated else { return }
+    let exchange = RecentExchange(model: backend, question: question, answer: answer)
+    if !spoken && !backend.isEmpty { typedExchange = exchange }
+    voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
+    if spoken && voice.followUp && voice.enabled && voice.isSpeaking && speechID != nil {
+      voice.receiveNext = { [weak self] next in
+        self?.submit(next, spoken: true, continuation: exchange)
+      }
+    }
+  }
+
   func refresh() {
     updateAppContext()
     do {
@@ -226,23 +243,6 @@ import SwiftUI
       lastHint = Date()
     }
   }
-  private var typedExchange: RecentExchange?
-
-  private func completeAnswer(
-    _ answer: String, question: String, spoken: Bool, isolated: Bool, speechID: UUID?
-  ) {
-    reply = answer
-    guard !isolated else { return }
-    let exchange = RecentExchange(model: backend, question: question, answer: answer)
-    if !spoken && !backend.isEmpty { typedExchange = exchange }
-    voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
-    if spoken && voice.followUp && voice.enabled && voice.isSpeaking && speechID != nil {
-      voice.receiveNext = { [weak self] next in
-        self?.submit(next, spoken: true, continuation: exchange)
-      }
-    }
-  }
-
   func submit(
     _ raw: String, spoken: Bool = false, isolated: Bool = false, continuation: RecentExchange? = nil
   ) {
