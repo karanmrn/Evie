@@ -34,7 +34,8 @@ func compare() async throws {
   let raw = dir.appendingPathComponent("input.pcm")
   let wav = dir.appendingPathComponent("input.wav")
   var incomplete = false
-  print("voice,kind,snr,apple,whisper")
+  print(
+    challenge ? "voice,kind,snr,apple,base,small,base_ms,small_ms" : "voice,kind,snr,apple,whisper")
   for (v, voice) in voices.enumerated() {
     for (p, prompt) in prompts.enumerated() {
       let clean = try render(voice, prompt.1, dir.appendingPathComponent("\(v)-\(p).wav"))
@@ -49,12 +50,27 @@ func compare() async throws {
           "-ar", "16000", "-ac", "1", "-i", raw.path, "-c:a", "copy", wav.path,
         ])
         let a = try await recognize(pcm.map { Float($0) / 32768 }, using: apple)
-        let w = score(
-          try execute(
-            [
-              "whisper-cli", "-ng", "-np", "-nt", "-nf", "-l", "en",
-              "-m", model, "-f", wav.path,
-            ] + context))
+        func decode(_ path: String) throws -> (String, Int) {
+          let start = DispatchTime.now().uptimeNanoseconds
+          let result = score(
+            try execute(
+              [
+                "whisper-cli", "-ng", "-np", "-nt", "-nf", "-l", "en",
+                "-m", path, "-f", wav.path,
+              ] + context))
+          return (result, Int((DispatchTime.now().uptimeNanoseconds - start) / 1_000_000))
+        }
+        var w: String
+        if challenge {
+          let small = CommandLine.arguments[3]
+          let reverse = (v + p + (level == nil ? 0 : 1)) % 2 == 1
+          let first = try decode(reverse ? small : model)
+          let second = try decode(reverse ? model : small)
+          let (b, s) = reverse ? (second, first) : (first, second)
+          w = "\(b.0),\(s.0),\(b.1),\(s.1)"
+        } else {
+          w = try decode(model).0
+        }
         if !["wake", "full", "reject"].contains(a) { incomplete = true }
         print("\(voice),\(prompt.0),\(level.map(String.init) ?? "clean"),\(a),\(w)")
         fflush(stdout)

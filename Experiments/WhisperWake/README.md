@@ -4,6 +4,27 @@
 
 A second run with the [Whisper initial prompt](hint.csv) “Hey Evie” scored all 24 pairs. Whisper caught all six standalone greetings but none of the six wake-plus-question clips, accepted 5/6 Eva controls and rejected all six Siri clips. Apple totals were unchanged. The prompt is decoder context, not an acoustic keyword detector. Do not enable either Whisper variant for ordinary listening based on these fixtures.
 
+## Extended challenge
+
+[64 matched clips](challenge.csv), four synthetic voices including Moira. Each engine heard identical quantized audio. Positive cases: Hey Evie, Hello Evie, and Hey Evie what time is it. Negative cases: the existing Siri and Eva prompts plus Hey Ivy, I spoke to Evie yesterday, and Hey EV chargers are expensive. One clean and one +6 dB version per case. The deliberately confusable negatives are a stress test, **not** a room false-wake rate. Seeds depend on grid size, so the earlier 24 clips are not a matched baseline.
+
+- Focused Apple: 12/12 clean and 8/12 noisy wakes, 6/8 full questions. 20/40 false opens (Eva 5, Ivy 7, EV 8). Not the broad-hint default.
+- Unprompted Base English: 10/12 and 6/12, 4/8 full, 0/40 false opens.
+- Unprompted Small English: 12/12 and 10/12, 8/8 full, 1/40 false opens (EV). Its two misses were noisy standalone Hey Evie greetings.
+- Require Apple and Small, keep Apple text: 18/24 wakes and 1/40 false. Let Small rescue Apple rejections: 24/24 but 20/40 false. Neither combination fixes both problems. These offline combinations do not authorize any commands.
+
+Median CPU-only CLI wall times including process launch, model loading and inference were 964 ms (Base) and 2,589 ms (Small). Apple ran first; the Whisper order alternated. Concurrent builds and other local work can affect timing. Not warm streaming performance. No production integration. Investigate resident inference and held-out noise and long-form negatives before considering a switch.
+
+Use the same MIT repository and revision below for `ggml-small.en.bin` (487,614,201 bytes, SHA-256 `c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d`). No automatic downloads.
+
+```sh
+bash run.sh /path/to/ggml-base.en.bin --challenge /path/to/ggml-small.en.bin > /tmp/challenge.csv
+python3 -B challenge.py /tmp/challenge.csv
+python3 -B -m unittest test_challenge
+```
+
+The recorded comparison began on `ae17906` before the EV-alias guard in #62. The runner uses the checked-out matcher; to reproduce the historical matcher, copy the experiment directory into a disposable worktree at that revision. Never compare results from different matchers as if only the model changed. The scorer rejects incomplete grids and recognizer errors.
+
 ## Reproduce
 
 From `Experiments/WhisperWake` on macOS with Swift, ffmpeg, the three local voices, on-device US English Speech and whisper-cli already available:
