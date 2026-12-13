@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 
 @main struct SpeechRateTests {
-  @MainActor static func main() {
+  @MainActor static func main() async {
     let id = UUID().uuidString
     let store = UserDefaults(suiteName: id)!
     defer { store.removePersistentDomain(forName: id) }
@@ -43,6 +43,59 @@ import Foundation
     precondition(reset.endOfSpeechPauseMilliseconds(for: "hello") == 800)
     store.set(9.0, forKey: "extraEndOfSpeechPause")
     precondition(Voice(defaults: store).extraEndOfSpeechPause == 0)
-    print("PASS: speech rate, voice stability, pause timing, persistence and reset")
+    await checkPlayback(store)
+    print("PASS: speech rate, pause timing, persistence, and synthetic playback lifecycle")
+  }
+
+  @MainActor private static func checkPlayback(_ store: UserDefaults) async {
+    var callbacks: [Voice.SpeechBufferCallback] = []
+    var resumeArmed: [Bool] = []
+    let voice = Voice(defaults: store, writeSpeech: { _, callback in
+      callbacks.append(callback)
+    }, onPlaybackFinished: { resumeArmed.append($0) })
+    let end = AVAudioPCMBuffer(
+      pcmFormat: AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!,
+      frameCapacity: 1)!
+
+    let cancelled = voice.prepareReply()
+    voice.updateReply(cancelled, text: "First answer. Next", final: false, spoken: true)
+    precondition(callbacks.count == 1)
+    voice.cancelReply()
+    let active = voice.prepareReply()
+    voice.followUp = true
+    voice.updateReply(active, text: "Replacement answer.", final: true, spoken: true)
+    precondition(callbacks.count == 2)
+    callbacks[0](end)
+    await drainMainQueue()
+    precondition(resumeArmed.isEmpty && voice.state.hasPrefix("Speaking"),
+      "A cancelled synthesis callback must not finish the replacement")
+
+    callbacks[1](end)
+    await drainMainQueue()
+    guard resumeArmed == [false] else {
+      print("FAIL: a reply that produced no playable audio requested a follow-up")
+      exit(EXIT_FAILURE)
+    }
+    precondition(voice.state == "Mic off" && !voice.enabled)
+
+    // A wake acknowledgement explicitly asks to arm, independently of answer playback.
+    voice.speak("I'm here.", armAfter: true)
+    precondition(callbacks.count == 3)
+    callbacks[2](end)
+    await drainMainQueue()
+    precondition(resumeArmed == [false, true])
+
+    voice.speak("Cancelled preview")
+    precondition(callbacks.count == 4)
+    voice.stop()
+    callbacks[3](end)
+    await drainMainQueue()
+    precondition(resumeArmed == [false, true] && voice.state == "Mic off")
+  }
+
+  private static func drainMainQueue() async {
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
   }
 }

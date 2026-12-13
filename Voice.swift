@@ -13,8 +13,18 @@ import Speech
     didSet { defaults.set(extraEndOfSpeechPause, forKey: "extraEndOfSpeechPause") }
   }
 
-  init(defaults: UserDefaults = .standard) {
+  typealias SpeechBufferCallback = @Sendable (AVAudioBuffer) -> Void
+  private let writeSpeech: ((AVSpeechUtterance, @escaping SpeechBufferCallback) -> Void)?
+  private let onPlaybackFinished: ((Bool) -> Void)?
+
+  init(
+    defaults: UserDefaults = .standard,
+    writeSpeech: ((AVSpeechUtterance, @escaping SpeechBufferCallback) -> Void)? = nil,
+    onPlaybackFinished: ((Bool) -> Void)? = nil
+  ) {
     self.defaults = defaults
+    self.writeSpeech = writeSpeech
+    self.onPlaybackFinished = onPlaybackFinished
     let saved = defaults.double(forKey: "speechSpeed")
     speed = (0.5...1.5).contains(saved) ? saved : 1
     let savedPause = defaults.double(forKey: "extraEndOfSpeechPause")
@@ -25,6 +35,7 @@ import Speech
   private var playback: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var pending = 0
+  private var playedAudio = false
   private var synthesisEnded = false
   private var chunks: [String] = []
   private var waitingForText = false
@@ -61,7 +72,7 @@ import Speech
     waitingForText = !final
     if final {
       replyID = nil
-      optionalFollowUp = spoken && followUp && enabled && authorized
+      optionalFollowUp = spoken && followUp
     }
     if rendering && synthesisEnded { finishIfDrained() }
   }
@@ -131,6 +142,7 @@ import Speech
     player = nil
     playback = nil
     pending = 0
+    playedAudio = false
     resumeArmed = false
     optionalFollowUp = false
     activeEnergy = false
@@ -322,7 +334,7 @@ import Speech
   private func render(_ text: String) {
     synthesisEnded = false
     let token = generation
-    synth.write(utterance(text)) { @Sendable [weak self] audio in
+    let callback: SpeechBufferCallback = { [weak self] audio in
       let pcm = audio as? AVAudioPCMBuffer
       // Some voices terminate with a single silent frame instead of an empty buffer.
       let end = (pcm?.frameLength ?? 0) <= 1
@@ -341,6 +353,8 @@ import Speech
         }
       }
     }
+    let line = utterance(text)
+    if let writeSpeech { writeSpeech(line, callback) } else { synth.write(line, toBufferCallback: callback) }
   }
 
   nonisolated static func playable(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -381,6 +395,7 @@ import Speech
       DispatchQueue.main.async {
         guard let self, self.generation == token else { return }
         self.pending -= 1
+        self.playedAudio = true
         self.finishIfDrained()
       }
     }
@@ -394,8 +409,11 @@ import Speech
   }
 
   private func finishSpeech() {
+    // A terminal synthesis callback can arrive without any audio being played.
+    let armed = resumeArmed || (playedAudio && optionalFollowUp && followUp)
+    onPlaybackFinished?(armed)
     if enabled, authorized {
-      listen(armed: resumeArmed || (optionalFollowUp && followUp))
+      listen(armed: armed)
     } else {
       stop()
     }
