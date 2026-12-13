@@ -43,6 +43,65 @@ struct Note: Identifiable, Equatable {
   var factRevision: Int? = nil
 }
 
+struct FactProposal: Identifiable {
+  let id = UUID()
+  let key: String
+  let value: String
+  let previous: Note?
+
+  static func current(_ key: String, in notes: [Note]) -> Note? {
+    notes.filter { note in
+      guard note.factRevision != nil, let end = note.text.range(of: " = ") else { return false }
+      return note.text[..<end.lowerBound].lowercased() == key.lowercased()
+    }.max { ($0.factRevision ?? 0) < ($1.factRevision ?? 0) }
+  }
+}
+
+// Recognize complete statements only. Never infer a project from an open app or chat.
+enum FactPhrase {
+  case propose(String, String)
+  case lookup(String)
+  case invalid
+
+  private static let patterns = [
+    #"^who owns (.+?)\??$"#,
+    #"^what(?: is|['’]s) (.+?)['’]s (priority|owner|status|deadline)\??$"#,
+    #"^(.+?)['’]s (priority|owner|status|deadline) is (.+?)\.?$"#,
+    #"^change (.+?)['’]s (priority|owner|status|deadline) to (.+?)\.?$"#,
+    #"^(.+?) owns (.+?)\.?$"#,
+    #"^(?:let['’]s|we should) focus on (.+?) for (.+?)\.?$"#,
+  ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+
+  init?(_ line: String) {
+    guard line.utf8.count <= 1024, !line.contains(where: \.isNewline) else { return nil }
+    let text = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    for (i, pattern) in Self.patterns.enumerated() {
+      guard let m = pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+      else { continue }
+      func part(_ n: Int) -> String { (text as NSString).substring(with: m.range(at: n)) }
+      let subject = i >= 4 ? part(2) : part(1)
+      let field = i == 0 || i == 4 ? "owner" : i == 5 ? "priority" : part(2).lowercased()
+      let key = subject + " / " + field
+      guard subject.utf8.count <= 96, !subject.contains(where: { "/=?!".contains($0) }) else {
+        self = .invalid
+        return
+      }
+      if i < 2 {
+        self = .lookup(key)
+        return
+      }
+      let value = i >= 4 ? part(1) : part(3)
+      guard !text.contains("?"), value.utf8.count <= 512 else {
+        self = .invalid
+        return
+      }
+      self = .propose(key, value)
+      return
+    }
+    return nil
+  }
+}
+
 // Reserve malformed commands too: a typo in a private assignment must not fall through to chat.
 enum FactCommand {
   case invalid
