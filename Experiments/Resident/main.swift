@@ -14,10 +14,31 @@ let prompts = [
 ]
 let levels = [6]
 let directory = URL(fileURLWithPath: CommandLine.arguments[2])
+let frames = CommandLine.arguments[3] == "frames"
+var streams = [String: Stream]()
 var clips = [(String, [Float])]()
 for (v, voice) in voices.enumerated() {
+  if frames {
+    let greeting = try render(voice, "Hey Evie", directory.appendingPathComponent("start-\(v).wav"))
+    let rest = try render(
+      voice, "what time is it", directory.appendingPathComponent("end-\(v).wav"))
+    let start = Array(greeting[...greeting.lastIndex(where: { abs($0) > 0.005 })!])
+    let tail = Array(rest[rest.firstIndex(where: { abs($0) > 0.005 })!...])
+    for pause in [200, 450] {
+      let sequence = start + [Float](repeating: 0, count: pause * 16) + tail
+      for level in ["clean", "6"] {
+        streams[voice + "," + level, default: Stream()].append("pause\(pause)", sequence)
+      }
+    }
+  }
   for (p, prompt) in prompts.enumerated() {
     let clean = try render(voice, prompt.1, directory.appendingPathComponent("\(v)-\(p).wav"))
+    if frames {
+      for level in ["clean", "6"] {
+        streams[voice + "," + level, default: Stream()].append(prompt.0, clean)
+      }
+      continue
+    }
     for level in [nil] + levels.map(Optional.some) {
       let seed = UInt64(42 + v * prompts.count + p)
       let audio = level.map { mix(clean, db: $0, seed: seed) } ?? clean
@@ -27,8 +48,12 @@ for (v, voice) in voices.enumerated() {
     }
   }
 }
-print("mode,context,voice,kind,snr,result,ms")
+print(
+  frames
+    ? "gate,voice,snr,kind,segments,result,delay_ms,decode_ms"
+    : "mode,context,voice,kind,snr,result,ms")
 for gpu in [true, false] {
+  if frames && !gpu { break }
   var config = whisper_context_default_params()
   config.use_gpu = gpu
   let start = ContinuousClock.now
@@ -47,6 +72,22 @@ for gpu in [true, false] {
     options.temperature_inc = 0
     options.n_threads = 4
     options.audio_ctx = context
+    if frames {
+      func decode(_ pcm: [Float]) -> String {
+        let rc = pcm.withUnsafeBufferPointer {
+          whisper_full(ctx, options, $0.baseAddress, Int32($0.count))
+        }
+        guard rc == 0 else { exit(3) }
+        return (0..<whisper_full_n_segments(ctx)).map {
+          String(cString: whisper_full_get_segment_text(ctx, $0))
+        }.joined()
+      }
+      _ = decode([Float](repeating: 0, count: 16000))
+      for (i, key) in streams.keys.sorted().enumerated() {
+        streams[key]!.replay(key, seed: UInt64(123 + i), decode: decode)
+      }
+      break
+    }
     for i in -1..<clips.count {
       let (label, pcm) = clips[max(0, i)]
       precondition(context == 0 || pcm.count < Int(context) * 320)
