@@ -154,7 +154,28 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   }
 }
 
+enum VoiceTrial: String, CaseIterable {
+  case hey = "Hey Evie"
+  case hello = "Hello Evie"
+  case name = "Evie"
+  case question = "How does rain form?"
+
+  func matches(_ words: [String]) -> Bool {
+    guard let first = words.first else { return false }
+    func tokens(_ text: String) -> [Substring] {
+      text.lowercased().split { !$0.isLetter && !$0.isNumber }
+    }
+    return tokens(first) == tokens(rawValue) && (self == .question || wakeCommand(words) == "")
+  }
+}
+
 @MainActor final class Voice: ObservableObject {
+  private var trial: VoiceTrial?
+  private var trialReady: ((String) -> Void)?
+  private var trialFinal = false
+  @Published var preferHey: Bool {
+    didSet { defaults.set(preferHey, forKey: "preferHey") }
+  }
   private var choice = VoiceChoice()
   @Published var state = "Mic off"
   let waveform = VoiceMeter()
@@ -178,6 +199,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     onPlaybackFinished: ((Bool) -> Void)? = nil
   ) {
     self.defaults = defaults
+    preferHey = defaults.bool(forKey: "preferHey")
     self.writeSpeech = writeSpeech
     self.onPlaybackFinished = onPlaybackFinished
     let saved = defaults.double(forKey: "speechSpeed")
@@ -326,7 +348,12 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   #if DRAFT_REPLAY
     private(set) var replayRequest: SFSpeechAudioBufferRecognitionRequest?
     var replayOutput: SpeechBufferCallback?
-    func beginReplay(draft: Bool, armed: Bool = false) {
+    func beginReplay(
+      draft: Bool, armed: Bool = false, trial: VoiceTrial? = nil,
+      result: ((String) -> Void)? = nil
+    ) {
+      self.trial = trial
+      trialReady = result
       enabled = true
       authorized = true
       listen(armed: armed, draft: draft)
@@ -370,11 +397,21 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   private func closeDraft() {
     guard dictating else { return }
     let text = draftText
+    if trial != nil {
+      let deliver = trialReady
+      let complete = trialFinal && !text.isEmpty
+      stop(complete ? "Mic off" : "No final transcript · try again")
+      deliver?(complete ? text : "")
+      return
+    }
     stop(text.isEmpty ? "No words heard · mic off" : "Draft ready · mic off")
     if !text.isEmpty { draftReady?(text) }
   }
 
   func stop(_ message: String = "Mic off") {
+    trial = nil
+    trialReady = nil
+    trialFinal = false
     pause()
     endCheck(restart: false)
     replyID = nil
@@ -430,8 +467,17 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     }
     recognition = nil
   }
+  func calibrate(_ prompt: VoiceTrial, result: @escaping (String) -> Void) {
+    guard !enabled, canDictate else { return }
+    start(draft: true, testing: prompt, completion: result)
+  }
   func start(draft: Bool = false) {
+    start(draft: draft, testing: nil, completion: nil)
+  }
+  private func start(draft: Bool, testing: VoiceTrial?, completion: ((String) -> Void)?) {
     stop()
+    trial = testing
+    trialReady = completion
     enabled = true
     dictating = draft
     state = "Requesting access…"
@@ -467,9 +513,10 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       dictating = true
       draftRequest = request
       request.taskHint = .dictation
-    } else if !armed {
+    }
+    if !armed && (!draft || (trial != nil && trial != .question)) {
       request.taskHint = .search
-      request.contextualStrings = wakeHints(focused: focusHey)
+      request.contextualStrings = wakeHints(focused: focusHey || preferHey)
     }
     request.shouldReportPartialResults = true
     let token = generation
@@ -528,7 +575,12 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
                 self.caption = String(words.suffix(100))
               }
             }
-            if error != nil || result?.isFinal == true { self.closeDraft() }
+            if error != nil || result?.isFinal == true {
+              self.trialFinal =
+                error == nil && result?.isFinal == true
+                && !(result?.bestTranscription.formattedString.isEmpty ?? true)
+              self.closeDraft()
+            }
             return
           }
           if error != nil {
@@ -572,9 +624,10 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       attach()
     }
     if draft {
-      state = "Dictating · tap Finish"
+      state = trial == nil ? "Dictating · tap Finish" : "Listening for the test phrase…"
+      let seconds = trial == nil ? 30 : 6
       timer = Task {
-        try? await Task.sleep(for: .seconds(30))
+        try? await Task.sleep(for: .seconds(seconds))
         guard !Task.isCancelled, generation == token else { return }
         finishDraft()
       }
