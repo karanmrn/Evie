@@ -373,7 +373,41 @@ struct QuickChat: View {
         }.keyboardShortcut(.cancelAction).help("Close and stop this reply").accessibilityLabel(
           "Close quick chat")
       }
-      if !question.isEmpty {
+      if let offer = c.offeredCheckpoint, question.isEmpty {
+        VStack(alignment: .leading, spacing: 10) {
+          Label(
+            "Saved checkpoint · " + offer.date.formatted(date: .abbreviated, time: .shortened),
+            systemImage: "bookmark.fill"
+          )
+          .font(.callout).foregroundStyle(peach)
+          if let note = c.checkedCheckpoint {
+            ScrollView {
+              Text(String(note.text.dropFirst(12))).textSelection(.enabled).lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button("Close checkpoint") { c.dismissOffer() }.foregroundStyle(peach)
+          } else {
+            Text("Pick up where you left off?").font(
+              .system(size: 22, weight: .medium, design: .serif))
+            Text(
+              "You saved a checkpoint for this app. Read it here without sending it to the model."
+            ).foregroundStyle(
+              .secondary)
+            Spacer(minLength: 0)
+            HStack {
+              Button("Read here") {
+                c.readOffer(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+              }.buttonStyle(.borderedProminent)
+              Button("Not now") { c.dismissOffer() }.buttonStyle(.bordered)
+              Spacer()
+              Button("Mute app") { c.dismissOffer(mute: true) }
+                .help("No more checkpoint prompts for this app until you restart app reminders.")
+            }
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+          .frame(height: 188).background(
+            .white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+      } else if !question.isEmpty {
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
             Text(question).font(.callout).foregroundStyle(peach).lineLimit(3)
@@ -410,7 +444,7 @@ struct QuickChat: View {
       }.padding(.leading, 14).padding(.trailing, 7).frame(height: 44).background(
         .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
     }.buttonStyle(.plain).padding(.horizontal, 12).frame(
-      width: 384, height: question.isEmpty ? 112 : 310
+      width: 384, height: question.isEmpty && c.offeredCheckpoint == nil ? 112 : 310
     )
     .background(
       LinearGradient(
@@ -732,6 +766,13 @@ struct Panel: View {
         Toggle(
           "App reminders · use active app ID",
           isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
+        if c.watching {
+          Toggle("Show checkpoint badges by the cursor", isOn: $c.checkpointPrompts)
+            .disabled(!c.companionVisible)
+            .help(
+              "Enable the cursor companion first. A bookmark appears for recent checkpoints linked to the active app. No screen reading."
+            )
+        }
         Toggle("Suggest notes for typed questions this session", isOn: $c.suggestNotes)
           .help("Only a count appears. Notes stay on this Mac and are not sent to the model.")
         if c.reply != "What do you want to pick up again?" {

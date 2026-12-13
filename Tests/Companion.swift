@@ -114,6 +114,40 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     let erased = fresh()
     erased.startHistory()
     precondition(erased.turns.isEmpty)
+    let reminders = fresh()
+    let fixture = "fixture.editor"
+    _ = try reminders.vault.save(
+      "Checkpoint: local only", app: fixture, date: Date().addingTimeInterval(-3600))
+    reminders.refresh()
+    reminders.watching = true
+    reminders.currentApp = fixture
+    reminders.companionVisible = true
+    reminders.offerIfIdle(frontmost: fixture)
+    precondition(reminders.offeredCheckpoint == nil)
+    reminders.checkpointPrompts = true
+    reminders.offerIfIdle(frontmost: "other")
+    precondition(reminders.offeredCheckpoint == nil)
+    reminders.input = "unsent"
+    reminders.offerIfIdle(frontmost: fixture)
+    precondition(reminders.offeredCheckpoint == nil)
+    reminders.input = ""
+    reminders.offerIfIdle(frontmost: fixture)
+    let offered = reminders.offeredCheckpoint!
+    let previous = reminders.reply
+    precondition(reminders.beginQuick(frontmost: { fixture }) && reminders.checkedCheckpoint == nil)
+    reminders.readOffer(frontmost: fixture)
+    precondition(reminders.checkedCheckpoint == offered && reminders.job == nil)
+    precondition(reminders.reply == previous && reminders.turns.isEmpty)
+    reminders.endQuick(expand: false)
+    reminders.offerIfIdle(frontmost: fixture)
+    precondition(reminders.offeredCheckpoint == nil && reminders.checkedCheckpoint == nil)
+    reminders.offerIfIdle(frontmost: fixture, now: Date().addingTimeInterval(3700))
+    precondition(reminders.offeredCheckpoint != nil && reminders.beginQuick(frontmost: { fixture }))
+    try reminders.vault.delete(offered)
+    reminders.readOffer(frontmost: fixture)
+    precondition(reminders.checkedCheckpoint == nil && reminders.offeredCheckpoint == nil)
+    reminders.halt()
+    precondition(!reminders.checkpointPrompts)
     let quick = fresh()
     quick.input = "Keep this draft"
     quick.audible = true
