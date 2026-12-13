@@ -5,7 +5,8 @@ import SwiftUI
   let vault: Vault
   let voice: Voice
   private let defaults: UserDefaults
-  typealias LocalAnswer = @MainActor (String, String, @MainActor (String) -> Void) async throws -> String
+  typealias LocalAnswer =
+    @MainActor (String, String, @MainActor (String) -> Void) async throws -> String
   private let askLocal: LocalAnswer
   @Published var reply = "What do you want to pick up again?"
   @Published var input = ""
@@ -97,7 +98,8 @@ import SwiftUI
   private var events: NSObjectProtocol?
   private var lastHint = Date.distantPast
   init(
-    vault: Vault = Vault(root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes")),
+    vault: Vault = Vault(
+      root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes")),
     defaults: UserDefaults = .standard,
     askLocal: @escaping LocalAnswer = { line, model, partial in
       if model.hasPrefix(LMStudio.prefix) {
@@ -333,33 +335,33 @@ import SwiftUI
 }
 
 #if !COMPANION_TEST
-@main struct Evie: App {
-  @StateObject private var c = Companion()
-  @Environment(\.openWindow) private var openWindow
-  var body: some Scene {
-    Window("Evie", id: "companion") {
-      Panel(c: c, voice: c.voice)
-        .onAppear { NSApp.activate(ignoringOtherApps: true) }
-    }
-    .windowResizability(.contentSize)
-    .defaultPosition(.center)
-    .defaultLaunchBehavior(.presented)
-    .restorationBehavior(.disabled)
-    MenuBarExtra {
-      Button("Show Evie") {
-        openWindow(id: "companion")
-        NSApp.activate(ignoringOtherApps: true)
+  @main struct Evie: App {
+    @StateObject private var c = Companion()
+    @Environment(\.openWindow) private var openWindow
+    var body: some Scene {
+      Window("Evie", id: "companion") {
+        Panel(c: c, voice: c.voice)
+          .onAppear { NSApp.activate(ignoringOtherApps: true) }
       }
-      Button("Stop all") { c.halt() }
-      Button("Quit Evie") {
-        c.halt()
-        NSApp.terminate(nil)
+      .windowResizability(.contentSize)
+      .defaultPosition(.center)
+      .defaultLaunchBehavior(.presented)
+      .restorationBehavior(.disabled)
+      MenuBarExtra {
+        Button("Show Evie") {
+          openWindow(id: "companion")
+          NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Stop all") { c.halt() }
+        Button("Quit Evie") {
+          c.halt()
+          NSApp.terminate(nil)
+        }
+      } label: {
+        Status(c: c, voice: c.voice)
       }
-    } label: {
-      Status(c: c, voice: c.voice)
     }
   }
-}
 #endif
 struct Status: View {
   @ObservedObject var c: Companion

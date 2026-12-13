@@ -15,6 +15,7 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
   @MainActor static func main() async throws {
     let root = FileManager.default.temporaryDirectory
       .appendingPathComponent("evie-companion-synthetic-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
     let defaults = MemoryDefaults()
     let c = Companion(vault: Vault(root: root), defaults: defaults)
     c.submit("remember synthetic cobalt checkpoint")
@@ -40,14 +41,18 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     c.setSpeech(false)
     precondition(!c.audible && defaults.object(forKey: "voiceReplies") as? Bool == false)
     var resumeAnswer: CheckedContinuation<Void, Never>?
-    let delayed = Companion(vault: Vault(root: root), defaults: defaults,
+    let delayed = Companion(
+      vault: Vault(root: root), defaults: defaults,
       askLocal: { _, _, partial in
         await withCheckedContinuation { resumeAnswer = $0 }
         partial("synthetic stale partial")
         return "synthetic stale answer"
       })
     delayed.submit("synthetic slow question")
-    guard let oldJob = delayed.job else { print("FAIL: missing delayed job"); exit(1) }
+    guard let oldJob = delayed.job else {
+      print("FAIL: missing delayed job")
+      exit(1)
+    }
     while resumeAnswer == nil { await Task.yield() }
     delayed.submit("  \n  ")
     precondition(!oldJob.isCancelled)
@@ -58,10 +63,14 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     await oldJob.value
     precondition(delayed.reply == latestReply && delayed.job == nil)
     delayed.halt()
-    let offline = Companion(vault: Vault(root: root), defaults: defaults,
+    let offline = Companion(
+      vault: Vault(root: root), defaults: defaults,
       askLocal: { _, _, _ in throw URLError(.notConnectedToInternet) })
     offline.submit("synthetic offline question")
-    guard let failedJob = offline.job else { print("FAIL: missing offline job"); exit(1) }
+    guard let failedJob = offline.job else {
+      print("FAIL: missing offline job")
+      exit(1)
+    }
     await failedJob.value
     precondition(offline.job == nil)
     precondition(offline.reply == URLError(.notConnectedToInternet).localizedDescription)
@@ -70,7 +79,8 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     offline.halt()
     c.halt()
     precondition(c.job == nil && !c.review && c.topic.isEmpty && !c.revealed)
-    print("PASS: isolated synthetic save/recall/resume, cancelled-job replacement, offline recovery, settings and halt")
-    print("Disposable synthetic notes: \(root.path)")
+    print(
+      "PASS: isolated synthetic save/recall/resume, cancelled-job replacement, offline recovery, settings and halt"
+    )
   }
 }
