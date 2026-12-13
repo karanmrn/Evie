@@ -19,30 +19,14 @@ private struct Ribbon: View, Equatable {
   }
   let active: Bool
   let level: Double
-  private static let contour = (0...160).map { j in
-    let u = Double(j) / 160
-    let sine = sin(u * .pi)
-    return (u, sine * sine)
-  }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
     Canvas { context, size in
-      let pulse = reduceMotion ? 0 : level
       let width = size.width
-      let mid = size.height / 2
       let tint = Gradient(colors: [.clear, .purple, .pink, peach, .orange, .clear])
-      var points = [CGPoint]()
-      points.reserveCapacity(Self.contour.count)
-      let amplitude = active ? 18 + 16 * pulse : 24
-      for i in 0..<55 {
-        let t = Double(i) / 54
-        points.removeAll(keepingCapacity: true)
-        let phase = t * 3.5 + pulse * 1.6
-        for (u, envelope) in Self.contour {
-          let wave = sin(u * 9 + phase) + 0.45 * cos(u * 16 - t * 2)
-          let y = mid + envelope * (wave * amplitude + (t - 0.5) * 26)
-          points.append(CGPoint(x: u * width, y: y))
-        }
+      RibbonGeometry.contours(size: size, active: active, level: level, reduceMotion: reduceMotion)
+      {
+        points, t in
         var p = Path()
         p.addLines(points)
         context.opacity = 0.26 + t * 0.46
