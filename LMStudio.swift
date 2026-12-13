@@ -43,9 +43,8 @@ enum LMStudio {
       case maxOutputTokens = "max_output_tokens"
       case systemPrompt = "system_prompt"
     }
-    let maxOutputTokens = 512
-    let systemPrompt =
-      "You are Evie. Reply briefly in plain spoken language. You do not have direct screen, file or tool access."
+    let maxOutputTokens: Int
+    let systemPrompt: String
   }
   enum Problem: LocalizedError {
     case offline, missing, empty, unavailable
@@ -99,7 +98,10 @@ enum LMStudio {
     default: return .skip
     }
   }
-  static func ask(_ line: String, model: String, onText: @MainActor (String) -> Void = { _ in })
+  static func ask(
+    _ line: String, model: String, typed: Bool = false,
+    onText: @MainActor (String) -> Void = { _ in }
+  )
     async throws -> String
   {
     let list = try await catalog()
@@ -111,7 +113,13 @@ enum LMStudio {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(
-      Prompt(model: model, input: line, reasoning: entry.reasoning))
+      Prompt(
+        model: model, input: line, reasoning: entry.reasoning,
+        maxOutputTokens: typed ? 1536 : 512,
+        systemPrompt: typed
+          ? "You are Evie, a personal assistant. Answer naturally and directly, matching the detail requested. Use conversation context when relevant. Do not claim access to screens, files, memories or tools not provided."
+          : "You are Evie. Reply briefly in plain spoken language. You do not have direct screen, file or tool access."
+      ))
     do {
       return try await LocalHTTP.stream(request, timeout: 120, parse: event, onText: onText)
     } catch LocalHTTP.Failure.httpStatus(let status) {

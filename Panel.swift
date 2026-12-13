@@ -338,6 +338,62 @@ struct CalibrationSheet: View {
 
 struct Panel: View {
   @State private var calibrating = false
+  @State private var confirmHistory = false
+  @State private var confirmDeletion = false
+  @FocusState private var typing: Bool
+  @Environment(\.openWindow) private var openWindow
+  private var transcript: some View {
+    ScrollView {
+      LazyVStack(alignment: .leading, spacing: 18) {
+        ForEach(c.turns) { turn in
+          bubble(turn.question)
+          Text(turn.answer).lineSpacing(4)
+        }
+        if !c.currentQuestion.isEmpty { bubble(c.currentQuestion) }
+        if !c.currentQuestion.isEmpty
+          || (c.reply != c.turns.last?.answer && c.reply != "What do you want to pick up again?")
+        {
+          Text(c.reply).lineSpacing(4).foregroundStyle(
+            c.job != nil && c.reply.hasPrefix("Asking ") ? Color.secondary : Color.primary)
+        }
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 8).textSelection(
+        .enabled)
+    }.defaultScrollAnchor(.bottom).defaultScrollAnchor(.top, for: .alignment)
+  }
+  private func bubble(_ question: String) -> some View {
+    Text(question).padding(.horizontal, 14).padding(.vertical, 10)
+      .background(peach.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
+      .padding(.leading, 40).frame(maxWidth: .infinity, alignment: .trailing)
+  }
+  private var chatMenu: some View {
+    Menu {
+      Button("New chat") {
+        c.newChat()
+        typing = true
+      }.disabled(voice.dictating || c.job != nil)
+      if c.studioChat {
+        if c.savingChat {
+          Button("Close saved chat") { c.newChat() }.disabled(c.job != nil)
+        } else {
+          Button("Open saved chat…") { confirmHistory = true }.disabled(voice.enabled || voiceBusy)
+        }
+        Button("Delete saved chat…", role: .destructive) { confirmDeletion = true }.disabled(
+          c.job != nil)
+      }
+      Divider()
+      Button(c.companionVisible ? "Hide cursor companion" : "Show cursor companion") {
+        c.togglePresence {
+          openWindow(id: "companion")
+          NSApp.activate(ignoringOtherApps: true)
+        }
+      }
+    } label: {
+      Image(systemName: c.savingChat ? "clock.badge.checkmark" : "clock.arrow.circlepath")
+        .frame(width: 28, height: 30)
+    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+      .accessibilityLabel("Chat history and cursor companion").help(
+        "New chat, saved history and cursor companion")
+  }
   @ObservedObject var c: Companion
   @ObservedObject var voice: Voice
   @State private var removing: Note?
@@ -389,8 +445,9 @@ struct Panel: View {
               : voice.dictating ? "Finish draft" : voice.enabled ? "Ask now" : "Talk to Evie",
             systemImage: voice.dictating || voiceBusy ? "stop.fill" : "waveform"
           )
-          .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 46)
-          .foregroundStyle(dusk).background(peach, in: Capsule())
+          .font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, minHeight: 38)
+          .foregroundStyle(voice.enabled || canStopReply ? dusk : peach)
+          .background(voice.enabled || canStopReply ? peach : peach.opacity(0.12), in: Capsule())
         }.disabled(
           !canStopReply && (voice.state == "Requesting access…" || (!voice.dictating && hasDraft))
         )
@@ -401,7 +458,7 @@ struct Panel: View {
             c.interrupt()
           } label: {
             Label("Ask instead", systemImage: "mic.fill")
-              .frame(minWidth: 126, minHeight: 46).background(.white.opacity(0.09), in: Capsule())
+              .frame(minWidth: 122, minHeight: 38).background(.white.opacity(0.09), in: Capsule())
           }
           .help("Stop and listen for a new question for seven seconds.")
         } else if voice.enabled {
@@ -412,18 +469,29 @@ struct Panel: View {
               voice.dictating ? "Cancel" : "Mic off",
               systemImage: voice.dictating ? "xmark" : "mic.slash.fill"
             )
-            .frame(minWidth: 96, minHeight: 46).background(.white.opacity(0.09), in: Capsule())
+            .frame(minWidth: 96, minHeight: 38).background(.white.opacity(0.09), in: Capsule())
           }
         }
         if !voice.dictating && !voiceBusy {
           Button {
             voice.dictate()
           } label: {
-            Label("Dictate", systemImage: "mic.fill").frame(minWidth: 110, minHeight: 46)
+            Label("Dictate", systemImage: "mic.fill").frame(minWidth: 114, minHeight: 38)
               .background(.white.opacity(0.09), in: Capsule())
           }.disabled(!voice.canDictate || hasDraft)
             .help("Speak for up to 30 seconds. Review your words before sending.")
         }
+        Button {
+          c.revealed.toggle()
+        } label: {
+          Label(
+            c.revealed
+              ? "Hide"
+              : (c.questionMatches.isEmpty ? "Notes" : "Related (\(c.questionMatches.count))"),
+            systemImage: "note.text"
+          ).frame(minWidth: 95, minHeight: 38)
+            .background(.white.opacity(0.075), in: Capsule()).contentShape(Rectangle())
+        }.foregroundStyle(peach)
       }.buttonStyle(.plain).foregroundStyle(.primary)
       if voice.wakeCheck != nil {
         HStack {
@@ -459,6 +527,11 @@ struct Panel: View {
         Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp)
         Divider()
       }
+      Button("Add checkpoint") {
+        c.input = "checkpoint " + c.input
+        typing = true
+      }.disabled(voice.dictating)
+      Button("Resume checkpoints") { c.submit("resume " + c.input) }.disabled(voice.dictating)
       Button("Refresh notes") { c.refresh() }
       Button("Quit Evie") {
         c.halt()
@@ -472,8 +545,9 @@ struct Panel: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      HStack(spacing: 12) {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack(spacing: 9) {
+        PresenceMark().accessibilityHidden(true)
         Text("Evie").font(.system(size: 27, weight: .medium, design: .serif))
         Circle().fill(voice.enabled ? .mint : peach.opacity(0.6)).frame(width: 6, height: 6)
         Text(voice.state).font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
@@ -486,6 +560,23 @@ struct Panel: View {
             .fixedSize()
             .help("Stop the reply without starting the microphone (⌘K)")
             .accessibilityHint("Cancels the reply and leaves the microphone off.")
+        }
+        if !c.setup && !c.scanning && c.screenText.isEmpty {
+          Button {
+            c.togglePresence {
+              openWindow(id: "companion")
+              NSApp.activate(ignoringOtherApps: true)
+            }
+          } label: {
+            Image(systemName: "cursorarrow.rays").frame(width: 26, height: 30)
+              .foregroundStyle(c.companionVisible ? peach : Color.secondary)
+          }.buttonStyle(.plain).accessibilityLabel(
+            c.companionVisible ? "Hide cursor companion" : "Show cursor companion"
+          )
+          .help(
+            "Follow your pointer without reading the screen. Click the star to type; right-click to hide."
+          )
+          chatMenu
         }
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
           .secondary)
@@ -593,8 +684,9 @@ struct Panel: View {
             }
           }
 
-          if !c.revealed && c.suggestion == nil {
-            MeteredRibbon(meter: voice.waveform, active: voice.enabled || voice.isSpeaking)
+          if c.savingChat {
+            Label("Saved chat · On this Mac", systemImage: "internaldrive").font(.caption)
+              .foregroundStyle(peach)
           }
           ZStack {
             if let check = voice.wakeCheck {
@@ -605,17 +697,24 @@ struct Panel: View {
             } else if !voice.caption.isEmpty {
               Text(voice.caption).font(.title3).foregroundStyle(peach).lineLimit(3)
                 .truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+            } else if !c.revealed && (!c.turns.isEmpty || !c.currentQuestion.isEmpty) {
+              transcript
             } else if c.reply == "What do you want to pick up again?" && !c.revealed {
-              Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))
-                .frame(maxWidth: .infinity)
+              VStack(spacing: 15) {
+                MeteredRibbon(meter: voice.waveform, active: voice.enabled || voice.isSpeaking)
+                  .frame(height: 105)
+                Text("What’s on your mind?").font(
+                  .system(size: 30, weight: .regular, design: .serif))
+                Text("Ask a question, save a thought, or share a screen region.")
+                  .font(.callout).foregroundStyle(.secondary)
+              }.frame(maxWidth: .infinity)
             } else {
               ScrollView {
                 Text(c.reply).font(.body).lineSpacing(4).textSelection(.enabled).frame(
                   maxWidth: .infinity, alignment: .leading)
               }
             }
-          }.frame(height: c.revealed && voice.wakeCheck == nil ? 50 : 96)
-          voiceControls
+          }.frame(height: c.revealed ? 100 : c.savingChat ? 303 : 332)
           HStack {
             Button {
               c.scan()
@@ -625,7 +724,7 @@ struct Panel: View {
               "Select a screen region to read"
             )
             .disabled(hasDraft || voiceBusy)
-            TextField("Ask Evie or type a note…", text: $c.input).textFieldStyle(.plain).font(
+            TextField("Message Evie…", text: $c.input).focused($typing).textFieldStyle(.plain).font(
               .system(size: 15)
             ).onSubmit { c.submit(c.input) }
             Button {
@@ -638,34 +737,10 @@ struct Panel: View {
           }.disabled(voice.dictating).padding(12).background(
             .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 17)
           )
-          .overlay(RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.15)))
-          HStack {
-            Button {
-              c.input = "checkpoint " + c.input
-            } label: {
-              Label("Checkpoint", systemImage: "bookmark")
-                .contentShape(Rectangle())
-            }.disabled(voice.dictating).help("Add a checkpoint prefix, then press Return to save.")
-            Spacer()
-            Button {
-              c.submit("resume " + c.input)
-            } label: {
-              Label("Resume", systemImage: "clock.arrow.circlepath")
-                .contentShape(Rectangle())
-            }.help("Resume the latest checkpoints for this topic.")
-            Spacer()
-            Button {
-              c.revealed.toggle()
-            } label: {
-              Label(
-                c.revealed
-                  ? "Hide notes"
-                  : (c.questionMatches.isEmpty ? "Notes" : "Related (\(c.questionMatches.count))"),
-                systemImage: "note.text"
-              )
-              .contentShape(Rectangle())
-            }
-          }.buttonStyle(.plain).foregroundStyle(peach)
+          .overlay(
+            RoundedRectangle(cornerRadius: 17).stroke(
+              typing ? peach.opacity(0.6) : .white.opacity(0.15)))
+          voiceControls
           if c.revealed {
             HStack {
               if c.questionMatches.isEmpty {
@@ -716,37 +791,56 @@ struct Panel: View {
           .toggleStyle(.switch).controlSize(.small).fixedSize()
         toolsMenu
       }
-    }.padding(24).frame(width: 454).background(
+    }.padding(22).frame(width: 480).background(
       LinearGradient(
         colors: [Color(red: 0.15, green: 0.11, blue: 0.18), dusk], startPoint: .topLeading,
         endPoint: .bottomTrailing)
     ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
       c.refresh()
-    }.sheet(isPresented: $calibrating) {
-      CalibrationSheet(voice: voice, revision: c.inputRevision)
-    }.sheet(item: $c.inquiry) { session in
-      InquirySheet(session: session) { c.inquiry = nil }
-    }.onDisappear {
-      calibrating = false
-      c.inquiry = nil
-      if voice.dictating { voice.stop() }
-      voice.endCheck()
-      c.revealed = false
-      c.suggestNotes = false
-      if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
-    }
-    .alert(
-      "Permanently delete this local note?",
-      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-      presenting: removing
-    ) { note in
-      Button("Cancel", role: .cancel) {}
-      Button("Delete", role: .destructive) {
-        do {
-          try c.vault.delete(note)
-          c.refresh()
-        } catch { c.error = error.localizedDescription }
+    }.onChange(of: c.focusComposer) { typing = true }
+      .onAppear { if c.companionVisible { typing = true } }
+      .alert("Open saved chat?", isPresented: $confirmHistory) {
+        Button("Cancel", role: .cancel) {}
+        Button("Open and save") { c.startHistory() }
+      } message: {
+        Text(
+          "Replaces this temporary thread. Saves up to 30 typed exchanges as plain text on this Mac for \(model). Recent turns are included in your next typed questions to this model. Local servers may log requests."
+        )
       }
-    }
+      .alert("Delete saved chat for this model?", isPresented: $confirmDeletion) {
+        Button("Cancel", role: .cancel) {}
+        Button("Delete", role: .destructive) { c.deleteHistory() }
+      } message: {
+        Text("Clears this thread and its local archive. Saved notes are not affected.")
+      }
+      .sheet(isPresented: $calibrating) {
+        CalibrationSheet(voice: voice, revision: c.inputRevision)
+      }.sheet(item: $c.inquiry) { session in
+        InquirySheet(session: session) { c.inquiry = nil }
+      }.onDisappear {
+        calibrating = false
+        if c.studioChat && (c.savingChat || !c.turns.isEmpty || !c.currentQuestion.isEmpty) {
+          c.newChat()
+        }
+        c.inquiry = nil
+        if voice.dictating { voice.stop() }
+        voice.endCheck()
+        c.revealed = false
+        c.suggestNotes = false
+        if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
+      }
+      .alert(
+        "Permanently delete this local note?",
+        isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+        presenting: removing
+      ) { note in
+        Button("Cancel", role: .cancel) {}
+        Button("Delete", role: .destructive) {
+          do {
+            try c.vault.delete(note)
+            c.refresh()
+          } catch { c.error = error.localizedDescription }
+        }
+      }
   }
 }

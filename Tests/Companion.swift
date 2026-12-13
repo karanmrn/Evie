@@ -59,6 +59,61 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     precondition(defaults.string(forKey: "model") == "synthetic-model")
     c.setSpeech(false)
     precondition(!c.audible && defaults.object(forKey: "voiceReplies") as? Bool == false)
+    let archiveRoot = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: archiveRoot) }
+    var inputs: [String] = []
+    func fresh() -> Companion {
+      let app = Companion(
+        vault: Vault(root: archiveRoot), defaults: MemoryDefaults(),
+        askLocal: { text, _, _ in
+          inputs.append(text)
+          return "Local answer"
+        })
+      app.backend = LMStudio.prefix + "test"
+      return app
+    }
+    let conversation = fresh()
+    conversation.submit("not saved")
+    await conversation.job?.value
+    precondition(fresh().turns.isEmpty)
+    conversation.startHistory()
+    for line in ["Project color is blue", "Second turn", "Third turn"] {
+      conversation.submit(line)
+      await conversation.job?.value
+    }
+    precondition(
+      inputs.last!.contains("Project color is blue") && !inputs.last!.contains("not saved"))
+    let restored = fresh()
+    precondition(restored.turns.isEmpty)
+    restored.startHistory()
+    precondition(restored.turns.count == 3)
+    restored.acceptDraft("dictation only")
+    restored.submit(restored.input)
+    await restored.job?.value
+    precondition(inputs.last == "dictation only" && restored.turns.count == 3)
+    restored.submit("cancel this")
+    restored.interrupt()
+    await Task.yield()
+    precondition(restored.turns.count == 3)
+    restored.submit("screen only", isolated: true)
+    await restored.job?.value
+    precondition(inputs.last == "screen only")
+    restored.voice.enabled = true
+    restored.submit("spoken only", spoken: true)
+    await restored.job?.value
+    precondition(inputs.last == "spoken only")
+    restored.halt()
+    precondition(restored.turns.isEmpty && !restored.savingChat)
+    restored.choose(LMStudio.prefix + "other")
+    restored.startHistory()
+    precondition(restored.turns.isEmpty)
+    restored.choose(LMStudio.prefix + "test")
+    restored.startHistory()
+    precondition(restored.turns.count == 3)
+    restored.deleteHistory()
+    let erased = fresh()
+    erased.startHistory()
+    precondition(erased.turns.isEmpty)
     var prompts: [String] = []
     let chat = Companion(
       vault: Vault(root: root), defaults: defaults,
