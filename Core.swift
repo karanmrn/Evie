@@ -99,12 +99,16 @@ func address(_ phrase: String) -> String? {
 }
 
 // Only use alternate transcripts for an isolated greeting, never to infer a command.
-func wakeCommand(_ candidates: [String]) -> String? {
+func wakeCommand(_ candidates: [String], previousGreeting: Bool = false) -> String? {
   guard let first = candidates.first else { return nil }
   if let command = address(first) { return command }
   let words = first.lowercased().split { !$0.isLetter }
-  guard words.count == 2, words.first == "hey",
+  guard words.first == "hey",
     candidates.dropFirst().prefix(2).contains(where: { address($0) == "" })
   else { return nil }
+  // Don't interpret another assistant's name as a wake. Apple sometimes
+  // revises a matched partial to just “Hey” while keeping the name in second place.
+  if words.count == 1 && previousGreeting { return "" }
+  guard words.count == 2, ["ivy", "eve", "evy", "evey"].contains(words[1]) else { return nil }
   return ""
 }

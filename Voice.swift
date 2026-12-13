@@ -28,6 +28,7 @@ import Speech
   private var turn: Task<Void, Never>?
   private var authorized = false
   private var followUpInProgress = false
+  private var previousGreeting = false
   private var installed = false
   var shouldAcknowledge: () -> Bool = { false }
   private var resumeArmed = false
@@ -87,6 +88,7 @@ import Speech
     turn?.cancel()
     turn = nil
     followUpInProgress = false
+    previousGreeting = false
     engine.stop()
     if installed {
       engine.inputNode.removeTap(onBus: 0)
@@ -125,6 +127,8 @@ import Speech
     }
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
+    // Short query bias for the greeting, normal dictation for a follow-up.
+    if !armed { request.taskHint = .search }
     request.shouldReportPartialResults = true
     request.contextualStrings = ["Evie", "Hey Evie", "Hey Evie how are you", "Okay Evie"]
     let input = engine.inputNode
@@ -157,7 +161,8 @@ import Speech
           let transcripts = result.transcriptions.prefix(3).map {
             $0.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
           }
-          let match = wakeCommand(transcripts)
+          let match = wakeCommand(transcripts, previousGreeting: self.previousGreeting)
+          self.previousGreeting = match == ""
           if self.wakeCheck != nil, let first = transcripts.first, !first.isEmpty {
             self.wakeCheck = (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
           }
