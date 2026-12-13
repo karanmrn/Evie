@@ -40,7 +40,96 @@ precondition(recall("Atlas Postgres six months ago").isEmpty)
 precondition(recall("Orion six months ago").isEmpty)
 precondition(recall("Atlas one month ago").isEmpty)
 precondition(search("", history).count == history.count)
-print("PASS: calendar-month recall, leap-day boundaries, corrections, topic and date misses")
+// Exact calendar periods include their start and exclude their end.
+func checkPeriod(_ query: String, now: Date, start: Date, end: Date, calendar: Calendar) {
+  let dates = [start.addingTimeInterval(-1), start, end.addingTimeInterval(-1), end]
+  let samples = dates.map { Note(id: UUID(), date: $0, app: nil, text: "Atlas decision") }
+  precondition(
+    search(query, samples, now: now, calendar: calendar).map(\.id)
+      == [samples[2].id, samples[1].id], query)
+}
+let march = calendar.date(from: DateComponents(year: 2024, month: 3, day: 1, hour: 12))!
+let leapDay = calendar.date(from: DateComponents(year: 2024, month: 2, day: 29))!
+let marchStart = calendar.startOfDay(for: march)
+checkPeriod(
+  "recall Atlas yesterday", now: march, start: leapDay, end: marchStart, calendar: calendar)
+checkPeriod(
+  "recall Atlas today", now: march, start: marchStart,
+  end: calendar.date(byAdding: .day, value: 1, to: marchStart)!, calendar: calendar)
+checkPeriod(
+  "recall Atlas 1 day ago", now: march, start: leapDay, end: marchStart, calendar: calendar)
+checkPeriod(
+  "recall Atlas one day ago", now: march, start: leapDay, end: marchStart, calendar: calendar)
+checkPeriod(
+  "recall Atlas 0 days ago", now: march, start: marchStart,
+  end: calendar.date(byAdding: .day, value: 1, to: marchStart)!, calendar: calendar)
+checkPeriod(
+  "recall Atlas last month", now: march,
+  start: calendar.date(from: DateComponents(year: 2024, month: 2, day: 1))!,
+  end: marchStart, calendar: calendar)
+var localCalendar = calendar
+localCalendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+localCalendar.firstWeekday = 2
+localCalendar.minimumDaysInFirstWeek = 4
+let afterDST = localCalendar.date(from: DateComponents(year: 2024, month: 3, day: 11, hour: 12))!
+let dstDay = localCalendar.date(from: DateComponents(year: 2024, month: 3, day: 10))!
+let afterDSTStart = localCalendar.startOfDay(for: afterDST)
+checkPeriod(
+  "recall Atlas yesterday", now: afterDST, start: dstDay, end: afterDSTStart,
+  calendar: localCalendar)
+checkPeriod(
+  "recall Atlas two days ago", now: afterDST,
+  start: localCalendar.date(byAdding: .day, value: -1, to: dstDay)!, end: dstDay,
+  calendar: localCalendar)
+checkPeriod(
+  "recall Atlas last week", now: afterDST,
+  start: localCalendar.date(from: DateComponents(year: 2024, month: 3, day: 4))!,
+  end: afterDSTStart, calendar: localCalendar)
+let january = calendar.date(from: DateComponents(year: 2025, month: 1, day: 1, hour: 12))!
+checkPeriod(
+  "recall Atlas last month", now: january,
+  start: calendar.date(from: DateComponents(year: 2024, month: 12, day: 1))!,
+  end: calendar.startOfDay(for: january), calendar: calendar)
+let sunday = calendar.date(from: DateComponents(year: 2024, month: 3, day: 10, hour: 12))!
+var sundayCalendar = calendar
+sundayCalendar.firstWeekday = 1
+checkPeriod(
+  "recall Atlas last week", now: sunday,
+  start: calendar.date(from: DateComponents(year: 2024, month: 3, day: 3))!,
+  end: calendar.startOfDay(for: sunday), calendar: sundayCalendar)
+let parsedYesterday = parseRecallQuery("Recall Atlas YESTERDAY?", now: march, calendar: calendar)!
+precondition(parsedYesterday.terms == ["atlas"])
+precondition(parsedYesterday.window == leapDay..<marchStart)
+precondition(parseRecallQuery("recall today", now: march, calendar: calendar)!.terms.isEmpty)
+precondition(parseRecallQuery("recall Atlas", now: march, calendar: calendar)!.window == nil)
+precondition(parseRecallQuery("Atlas many days ago", now: march, calendar: calendar) == nil)
+precondition(
+  parseRecallQuery(
+    "Atlas 999999999999999999999 days ago", now: march,
+    calendar: calendar) == nil)
+precondition(parseRecallQuery("Atlas zero months ago", now: march, calendar: calendar) == nil)
+precondition(parseRecallQuery("Atlas 1201 months ago", now: march, calendar: calendar) == nil)
+for modifier in ["around", "roughly", "approximately"] {
+  precondition(recall("Atlas \(modifier) six months ago") == [revision.id, original.id])
+}
+precondition(
+  search("recall yesterday", history, now: august, calendar: calendar).map(\.id)
+    == [correction.id])
+precondition(search("recall Orion yesterday", history, now: august, calendar: calendar).isEmpty)
+print("PASS: exact calendar recall, DST, leap-day boundaries and existing month recall")
+let relatedSamples = ["car", "automobile", "motor", "garden", "automobile"].enumerated().map {
+  i, word in
+  Note(id: UUID(), date: i == 4 ? marchStart : leapDay, app: nil, text: word)
+}
+let matches = relatedNotes("recall car yesterday", relatedSamples, now: march, calendar: calendar) {
+  a, b in
+  b == "automobile" ? 0.85 : b == "motor" ? 0.92 : 1.14
+}
+precondition(matches == [relatedSamples[1].id, relatedSamples[2].id])
+precondition(relatedNotes("car 42", relatedSamples) { _, _ in 0.8 }.isEmpty)
+precondition(relatedNotes("yesterday", relatedSamples) { _, _ in 0.8 }.isEmpty)
+precondition(relatedNotes("car", relatedSamples) { _, _ in .infinity }.isEmpty)
+print("PASS: dated related results exclude exact matches, numbers and distant words")
 precondition(hint("editor", notes, now) != nil)
 precondition(hint("browser", notes, now) == nil)
 precondition(hint("editor", notes, old) == nil)

@@ -305,7 +305,7 @@ import SwiftUI
       refresh()
       topic = line
       revealed = !spoken
-      reply = search(line, notes).isEmpty ? "No matching note." : "Saved notes · newest first"
+      reply = search(line, notes).isEmpty ? "No exact match." : "Saved notes · newest first"
       return
     }
     let prompt =
