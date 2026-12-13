@@ -17,6 +17,8 @@ import SwiftUI
   @Published var review = false
   @Published var error = ""
   var job: Task<Void, Never>?
+  private var modelSession: LanguageModelSession?
+  private var modelConversation = ModelConversationState()
   private var events: NSObjectProtocol?
   private var lastHint = Date.distantPast
   init() {
@@ -24,10 +26,15 @@ import SwiftUI
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
   }
   func refresh() {
+    updateAppContext()
     do {
       notes = try vault.load()
       error = ""
-      if let id = suggestion?.id { suggestion = notes.first { $0.id == id && $0.app != nil } }
+      if let id = suggestion?.id {
+        suggestion = notes.first {
+          watching && $0.id == id && $0.app != nil && $0.app == currentApp
+        }
+      }
     } catch {
       notes = []
       suggestion = nil
@@ -50,13 +57,32 @@ import SwiftUI
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in Task { @MainActor in self?.activated() } }
   }
+  private func updateAppContext() {
+    guard watching else {
+      currentApp = nil
+      bindApp = false
+      suggestion = nil
+      return
+    }
+    let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    // Opening Evie's panel must retain the external app selected for the next save.
+    if let id, id == Bundle.main.bundleIdentifier { return }
+    if currentApp != id {
+      currentApp = id
+      bindApp = false
+      suggestion = nil
+    }
+  }
   func activated() {
-    guard watching, let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-      id != Bundle.main.bundleIdentifier
+    updateAppContext()
+    if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+      id == Bundle.main.bundleIdentifier
+    {
+      return
+    }
+    guard watching, let id = currentApp,
+      suggestion == nil, Date().timeIntervalSince(lastHint) > 3600
     else { return }
-    currentApp = id
-    bindApp = false
-    guard suggestion == nil, Date().timeIntervalSince(lastHint) > 3600 else { return }
     refresh()
     if let note = hint(id, notes, Date()) {
       suggestion = note
@@ -66,11 +92,18 @@ import SwiftUI
   func submit(_ raw: String, spoken: Bool = false) {
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
-    job?.cancel()
+    let previousJob = job
+    previousJob?.cancel()
+    // An ambient request must not inherit a private typed conversation.
+    if previousJob != nil || spoken {
+      modelSession = nil
+      modelConversation.clear()
+    } else {
+      modelConversation.invalidateCurrentRequest()
+    }
     review = false
     input = ""
     topic = ""
-    refresh()
     let lower = line.lowercased()
     if lower.hasPrefix("remember ") {
       if spoken {
@@ -80,6 +113,7 @@ import SwiftUI
         return
       }
       do {
+        refresh()  // Recheck the active app before using a pending link.
         _ = try vault.save(String(line.dropFirst(9)), app: bindApp ? currentApp : nil)
         bindApp = false
         refresh()
@@ -91,6 +125,7 @@ import SwiftUI
       return
     }
     if lower.hasPrefix("recall ") || lower.contains("what did we decide") || lower == "recall" {
+      refresh()
       topic = line
       revealed = !spoken
       reply = search(line, notes).isEmpty ? "No matching note." : "Saved notes · newest first"
@@ -101,23 +136,42 @@ import SwiftUI
       return
     }
     reply = "Thinking locally…"
+    let request = modelConversation.beginRequest()
+    if request.resetSession { modelSession = nil }
+    if modelSession == nil {
+      modelSession = LanguageModelSession(
+        instructions:
+          "You are Evie. Give a concise spoken answer. You cannot see the screen, read memories, or take actions. Do not pretend otherwise."
+      )
+    }
+    guard let session = modelSession else { return }
     job = Task {
+      defer {
+        if modelConversation.isCurrent(request.id) {
+          job = nil
+          if spoken {
+            modelSession = nil
+            modelConversation.clear()
+          }
+        }
+      }
       do {
-        let model = LanguageModelSession(
-          instructions:
-            "You are Evie. Give a concise spoken answer. You cannot see the screen, read memories, or take actions. Do not pretend otherwise."
-        )
-        let answer = try await model.respond(to: line).content
-        guard !Task.isCancelled else { return }
+        let answer = try await session.respond(to: line).content
+        guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
         reply = answer
         if audible { voice.speak(answer) }
       } catch {
-        if !Task.isCancelled { reply = "Could not answer locally. Try a shorter question." }
+        if !Task.isCancelled, modelConversation.isCurrent(request.id) {
+          reply = "Could not answer locally. Try a shorter question."
+        }
       }
     }
   }
   func halt() {
     job?.cancel()
+    job = nil
+    modelConversation.clear()
+    modelSession = nil
     voice.stop()
     watch(false)
     audible = false
