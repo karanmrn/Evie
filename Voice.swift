@@ -187,6 +187,21 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   }
 
   private let synth = AVSpeechSynthesizer()
+  private var preparedSpeech = false
+
+  // Called only after the first successful, explicitly requested listening start.
+  // The synthesizer may keep producing buffers after cancellation. This closure
+  // has no path to the playback queue, meter, follow-up handler or user text.
+  func prepareSpeechIfNeeded(draft: Bool) {
+    guard enabled, !draft, !preparedSpeech, shouldAcknowledge(), !isSpeaking else { return }
+    preparedSpeech = true
+    let warmup = utterance("Ready.")
+    if let writeSpeech {
+      writeSpeech(warmup, { _ in })
+    } else {
+      synth.write(warmup, toBufferCallback: { _ in })
+    }
+  }
   private var playback: AVAudioEngine?
   private var player: AVAudioPlayerNode?
   private var pending = 0
@@ -315,6 +330,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       enabled = true
       authorized = true
       listen(armed: armed, draft: draft)
+      prepareSpeechIfNeeded(draft: draft)
     }
     func appendReplay(_ buffer: AVAudioPCMBuffer) {
       replayRequest?.append(buffer)
@@ -432,6 +448,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       guard token == generation, enabled else { return }
       authorized = true
       listen(draft: draft)
+      prepareSpeechIfNeeded(draft: draft)
     }
   }
   private func listen(armed: Bool = false, draft: Bool = false) {

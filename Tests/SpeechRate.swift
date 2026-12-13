@@ -62,6 +62,30 @@ import os
     precondition(reset.endOfSpeechPauseMilliseconds(for: "hello") == 800)
     store.set(9.0, forKey: "extraEndOfSpeechPause")
     precondition(Voice(defaults: store).extraEndOfSpeechPause == 0)
+    var warmWrites: [String] = []
+    var discarded: Voice.SpeechBufferCallback?
+    let silent = Voice(
+      defaults: store,
+      writeSpeech: { utterance, callback in
+        warmWrites.append(utterance.speechString)
+        discarded = callback
+      })
+    silent.enabled = true
+    silent.prepareSpeechIfNeeded(draft: false)
+    silent.shouldAcknowledge = { true }
+    silent.prepareSpeechIfNeeded(draft: true)
+    precondition(warmWrites.isEmpty)
+    silent.prepareSpeechIfNeeded(draft: false)
+    silent.prepareSpeechIfNeeded(draft: false)
+    precondition(warmWrites == ["Ready."] && !silent.isSpeaking)
+    silent.stop()
+    let frame = AVAudioPCMBuffer(
+      pcmFormat: AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1)!,
+      frameCapacity: 256)!
+    frame.frameLength = 256
+    discarded?(frame)
+    await drainMainQueue()
+    precondition(!silent.enabled && !silent.isSpeaking && silent.level == 0)
     await checkPlayback(store)
     try await checkWakeSpeechDiagnostic()
     print("PASS: speech rate, pause timing, persistence, synthetic playback and wake diagnostic")
