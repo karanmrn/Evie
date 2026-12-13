@@ -544,7 +544,7 @@ func wakeHints(focused: Bool) -> [String] {
 
 func addressedToSiri(_ text: String) -> Bool {
   text.range(
-    of: #"^(?:(?:hey|hello|ok(?:ay)?|hi)[\s,.:!?-]+)?siri\b"#,
+    of: #"^(?:(?:hey|hello|ok(?:ay)?|hi)[\s,.:!?…–—-]+)?siri\b"#,
     options: [.regularExpression, .caseInsensitive]) != nil
 }
 
