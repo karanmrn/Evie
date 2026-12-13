@@ -21,6 +21,8 @@ test:
 	.build/lm-tests
 	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift Tests/Companion.swift -o .build/companion-tests
 	.build/companion-tests
+	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift Tests/PanelLayout.swift -o .build/panel-tests
+	.build/panel-tests
 run: build
 	open $(APP)
 

@@ -1,9 +1,27 @@
 import AVFoundation
 import Speech
 
+/// Only the waveform subscribes. Audio processing still receives every buffer.
+@MainActor final class VoiceMeter: ObservableObject {
+  @Published private(set) var level = 0.0
+  private var next = ContinuousClock.now
+
+  func update(_ value: Double, now: ContinuousClock.Instant = .now) {
+    if value == 0 {
+      if level != 0 { level = 0 }
+      next = now
+      return
+    }
+    guard now >= next, abs(level - value) > 0.025 else { return }
+    level = value
+    next = now.advanced(by: .milliseconds(33))
+  }
+}
+
 @MainActor final class Voice: ObservableObject {
   @Published var state = "Mic off"
-  @Published private(set) var level: Double = 0
+  let waveform = VoiceMeter()
+  var level: Double { waveform.level }
   @Published var enabled = false
   private let defaults: UserDefaults
   @Published var speed: Double {
@@ -195,7 +213,7 @@ import Speech
     activeEnergy = false
     activity = SpeechActivity(trailingSilence: .milliseconds(260))
     synthesisEnded = false
-    level = 0
+    waveform.update(0)
     timer?.cancel()
     timer = nil
     turn?.cancel()
@@ -521,9 +539,7 @@ import Speech
         self.activeEnergy = event == .speechStarted
         if event == .endpoint { self.activity.reset() }
       }
-      if abs(self.level - value) > 0.025 || (value == 0 && self.level != 0) {
-        self.level = value
-      }
+      self.waveform.update(value)
     }
   }
 
