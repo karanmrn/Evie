@@ -9,11 +9,16 @@ import Speech
   @Published var speed: Double {
     didSet { defaults.set(speed, forKey: "speechSpeed") }
   }
+  @Published var extraEndOfSpeechPause: Double {
+    didSet { defaults.set(extraEndOfSpeechPause, forKey: "extraEndOfSpeechPause") }
+  }
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
     let saved = defaults.double(forKey: "speechSpeed")
     speed = (0.5...1.5).contains(saved) ? saved : 1
+    let savedPause = defaults.double(forKey: "extraEndOfSpeechPause")
+    extraEndOfSpeechPause = (0...1.5).contains(savedPause) ? savedPause : 0
   }
 
   private let synth = AVSpeechSynthesizer()
@@ -242,12 +247,17 @@ import Speech
     } else {
       // A pending turn owns rollover until it settles, even if the session timer fires.
       turn = Task {
-        let quietMillis = command == nil ? 1250 : (command == "" ? 700 : 800)
+        let quietMillis = endOfSpeechPauseMilliseconds(for: command)
         try? await Task.sleep(for: .milliseconds(quietMillis))
         guard !Task.isCancelled else { return }
         finishTurn(command, token: token)
       }
     }
+  }
+
+  func endOfSpeechPauseMilliseconds(for command: String?) -> Int {
+    let base = command == nil ? 1250 : (command == "" ? 700 : 800)
+    return base + Int((extraEndOfSpeechPause * 1000).rounded())
   }
 
   private func finishTurn(_ command: String?, token: Int) {

@@ -100,6 +100,16 @@ struct Panel: View {
           Image(systemName: "hare")
           Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
         }
+        HStack {
+          Text("Extra end-of-speech pause").bold().foregroundStyle(peach)
+          Spacer()
+          Text(String(format: "+%.1f s", voice.extraEndOfSpeechPause)).monospacedDigit()
+          Button("Reset") { voice.extraEndOfSpeechPause = 0 }
+            .disabled(voice.extraEndOfSpeechPause < 0.001)
+        }
+        Slider(value: $voice.extraEndOfSpeechPause, in: 0...1.5, step: 0.1)
+          .accessibilityLabel("Extra end-of-speech pause")
+          .accessibilityValue(String(format: "%.1f seconds", voice.extraEndOfSpeechPause))
         Toggle("Speak answers aloud", isOn: Binding(get: { c.audible }, set: c.setSpeech))
         Toggle(
           "App reminders · use active app ID",
