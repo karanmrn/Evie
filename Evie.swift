@@ -265,12 +265,29 @@ import SwiftUI
 
 @main struct Evie: App {
   @StateObject private var c = Companion()
+  @Environment(\.openWindow) private var openWindow
   var body: some Scene {
-    MenuBarExtra {
+    Window("Evie", id: "companion") {
       Panel(c: c, voice: c.voice)
+        .onAppear { NSApp.activate(ignoringOtherApps: true) }
+    }
+    .windowResizability(.contentSize)
+    .defaultPosition(.center)
+    .defaultLaunchBehavior(.presented)
+    .restorationBehavior(.disabled)
+    MenuBarExtra {
+      Button("Show Evie") {
+        openWindow(id: "companion")
+        NSApp.activate(ignoringOtherApps: true)
+      }
+      Button("Stop all") { c.halt() }
+      Button("Quit Evie") {
+        c.halt()
+        NSApp.terminate(nil)
+      }
     } label: {
       Status(c: c, voice: c.voice)
-    }.menuBarExtraStyle(.window)
+    }
   }
 }
 struct Status: View {
