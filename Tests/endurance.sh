@@ -99,11 +99,16 @@ main() {
     done
     [[ -n "$pid" ]] || fail '--pid is required; select the installed Evie PID yourself'
     (( interval <= 28800 && duration <= 28800 )) || fail 'interval and duration must not exceed 28800 seconds'
-    local result=0 aggregator_pid
-    sample > >(aggregate) || result=$?
-    aggregator_pid=$!
-    wait "$aggregator_pid" || return 1
-    return "$result"
+    # Bash 3.2 cannot reliably wait on process substitution. A foreground
+    # pipeline waits for both stages; capture PIPESTATUS before it changes.
+    local -a statuses
+    sample | aggregate || {
+        statuses=("${PIPESTATUS[@]}")
+        if (( statuses[0] != 0 )); then
+            return "${statuses[0]}"
+        fi
+        return 1
+    }
 }
 
 # Sourcing exposes functions for synthetic tests without running any sampler.
