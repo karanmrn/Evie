@@ -40,6 +40,12 @@ struct WakeSpeechAdmission: Sendable {
   mutating func release() { pending -= 1 }
 }
 
+// Only freshly allocated copies cross queues, never borrowed tap/synth buffers.
+// Finish all writes before dispatch; only the receiving queue reads the copy.
+private struct OwnedPCM: @unchecked Sendable {
+  let buffer: AVAudioPCMBuffer
+}
+
 /// On-device only. The tap never waits for inference or lends out its buffer.
 final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable {
   private static let speech = "speech"
@@ -47,11 +53,6 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   private let queue = DispatchQueue(label: "evie.wake-speech-check", qos: .utility)
   private let admission = OSAllocatedUnfairLock(initialState: WakeSpeechAdmission())
   private let report: @Sendable (WakeSpeechStatus) -> Void
-
-  private struct OwnedPCM: @unchecked Sendable {
-    // Written only before the queue handoff; analyzed only on the worker queue.
-    let buffer: AVAudioPCMBuffer
-  }
 
   private enum SetupError: Error { case missingSpeechLabel }
 
@@ -136,7 +137,25 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   }
 }
 
+@MainActor struct VoiceChoice {
+  private var cached: (voice: AVSpeechSynthesisVoice?, expiry: ContinuousClock.Instant)?
+
+  mutating func selected(
+    at now: ContinuousClock.Instant = .now,
+    available: () -> [AVSpeechSynthesisVoice] = { AVSpeechSynthesisVoice.speechVoices() }
+  ) -> AVSpeechSynthesisVoice? {
+    if let cached, now < cached.expiry { return cached.voice }
+    let voices = available().filter { $0.gender == .female && $0.language.hasPrefix("en-") }
+    let selected =
+      voices.first { $0.name == "Samantha" && $0.language == "en-US" }
+      ?? voices.first { $0.language == "en-US" } ?? voices.first
+    cached = (selected, now.advanced(by: .seconds(60)))
+    return selected
+  }
+}
+
 @MainActor final class Voice: ObservableObject {
+  private var choice = VoiceChoice()
   @Published var state = "Mic off"
   let waveform = VoiceMeter()
   var level: Double { waveform.level }
@@ -610,12 +629,7 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
   func utterance(_ text: String) -> AVSpeechUtterance {
     let line = AVSpeechUtterance(string: text)
     line.rate = AVSpeechUtteranceDefaultSpeechRate * Float(speed)
-    let voices = AVSpeechSynthesisVoice.speechVoices().filter {
-      $0.gender == .female && $0.language.hasPrefix("en-")
-    }
-    line.voice =
-      voices.first { $0.name == "Samantha" && $0.language == "en-US" }
-      ?? voices.first { $0.language == "en-US" } ?? voices.first
+    line.voice = choice.selected()
     return line
   }
 
@@ -643,14 +657,14 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
       // Some voices terminate with a single silent frame instead of an empty buffer.
       let end = (pcm?.frameLength ?? 0) <= 1
       // Own the samples before returning to the synthesizer.
-      let samples = end ? nil : pcm.flatMap(Voice.playable)
+      let samples = end ? nil : pcm.flatMap(Voice.playable).map(OwnedPCM.init)
       DispatchQueue.main.async {
         guard let self, self.generation == token, !self.synthesisEnded else { return }
         if end {
           self.synthesisEnded = true
           self.finishIfDrained()
         } else {
-          guard let samples, self.enqueue(samples, token: token) else {
+          guard let samples, self.enqueue(samples.buffer, token: token) else {
             self.finishSpeech()
             return
           }
