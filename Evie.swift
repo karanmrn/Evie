@@ -1,3 +1,4 @@
+import CoreAudio
 import FoundationModels
 import SwiftUI
 
@@ -45,6 +46,7 @@ import SwiftUI
   @Published var setup: Bool
   var discovery: Task<Void, Never>?
   var job: Task<Void, Never>?
+  private var jobIsSpoken = false
   func choose(_ name: String) {
     halt()
     backend = name
@@ -96,11 +98,13 @@ import SwiftUI
   private var modelSession: LanguageModelSession?
   private var modelConversation = ModelConversationState()
   private var events: NSObjectProtocol?
+  private var voiceEvents: VoiceLifecycleObservers?
   private var lastHint = Date.distantPast
   init(
     vault: Vault = Vault(
       root: URL.applicationSupportDirectory.appendingPathComponent("Evie/Notes")),
     defaults: UserDefaults = .standard,
+    observeVoiceLifecycle: Bool = false,
     askLocal: @escaping LocalAnswer = { line, model, partial in
       if model.hasPrefix(LMStudio.prefix) {
         return try await LMStudio.ask(
@@ -119,6 +123,37 @@ import SwiftUI
     voice.shouldAcknowledge = { [weak self] in self?.audible == true }
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
     voice.draftReady = { [weak self] text in self?.acceptDraft(text) }
+    if observeVoiceLifecycle {
+      voiceEvents = VoiceLifecycleObservers { [weak self] in self?.interruptVoice($0) }
+    }
+  }
+
+  enum VoiceInterruption {
+    case systemSleep, microphoneChanged
+
+    var restartMessage: String {
+      switch self {
+      case .systemSleep: "Mac slept · click Talk to Evie to restart"
+      case .microphoneChanged: "Microphone changed · click Talk to Evie to restart"
+      }
+    }
+  }
+
+  func interruptVoice(_ reason: VoiceInterruption) {
+    let pendingSpeech = job != nil && jobIsSpoken
+    let voiceActive = voice.enabled || voice.dictating || voice.isSpeaking || pendingSpeech
+    if pendingSpeech {
+      job?.cancel()
+      job = nil
+      modelConversation.clear()
+      modelSession = nil
+      reply = "Spoken request interrupted. Try again or type instead."
+    }
+    // Stop directly: interrupt() and cancelReply() can re-arm capture.
+    // Also invalidate queued playback for a typed answer without cancelling its text.
+    if voiceActive || (audible && job != nil) {
+      voice.stop(voiceActive ? reason.restartMessage : voice.state)
+    }
   }
 
   func acceptDraft(_ text: String) {
@@ -191,7 +226,8 @@ import SwiftUI
     }
   }
   func submit(_ raw: String, spoken: Bool = false, isolated: Bool = false) {
-    guard !voice.dictating, !scanning, screenText.isEmpty, !spoken || (input.isEmpty && !review)
+    guard !voice.dictating, !scanning, screenText.isEmpty,
+      !spoken || (voice.enabled && input.isEmpty && !review)
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
@@ -249,6 +285,7 @@ import SwiftUI
       reply = search(line, notes).isEmpty ? "No matching note." : "Saved notes · newest first"
       return
     }
+    jobIsSpoken = spoken
     let speechID = audible && !isolated ? voice.prepareReply() : nil
     if !backend.isEmpty {
       let model = backend
@@ -324,6 +361,7 @@ import SwiftUI
     }
   }
   func halt() {
+    jobIsSpoken = false
     discovery?.cancel()
     screenText = ""
     scanning = false
@@ -342,9 +380,43 @@ import SwiftUI
   }
 }
 
+private final class VoiceLifecycleObservers {
+  private let workspaceCenter: NotificationCenter
+  private let sleep: NSObjectProtocol
+  private let inputChange: AudioObjectPropertyListenerBlock
+  private let observesInput: Bool
+  private let system = AudioObjectID(kAudioObjectSystemObject)
+  private var inputAddress = AudioObjectPropertyAddress(
+    mSelector: kAudioHardwarePropertyDefaultInputDevice,
+    mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+
+  init(_ interrupt: @escaping @MainActor (Companion.VoiceInterruption) -> Void) {
+    workspaceCenter = NSWorkspace.shared.notificationCenter
+    sleep = workspaceCenter.addObserver(
+      forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+    ) { _ in
+      MainActor.assumeIsolated { interrupt(.systemSleep) }
+    }
+    inputChange = { _, _ in
+      MainActor.assumeIsolated { interrupt(.microphoneChanged) }
+    }
+    // Watch the default input Evie uses, not unrelated output or device-list changes.
+    observesInput = AudioObjectAddPropertyListenerBlock(
+      system, &inputAddress, .main, inputChange) == noErr
+  }
+
+  deinit {
+    workspaceCenter.removeObserver(sleep)
+    if observesInput {
+      AudioObjectRemovePropertyListenerBlock(system, &inputAddress, .main, inputChange)
+    }
+  }
+}
+
 #if !COMPANION_TEST
   @main struct Evie: App {
-    @StateObject private var c = Companion()
+    @StateObject private var c = Companion(observeVoiceLifecycle: true)
     @Environment(\.openWindow) private var openWindow
     var body: some Scene {
       Window("Evie", id: "companion") {

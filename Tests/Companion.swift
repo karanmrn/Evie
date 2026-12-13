@@ -86,10 +86,55 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     offline.submit("recall cobalt")
     precondition(offline.revealed && offline.reply == "Saved notes · newest first")
     offline.halt()
+
+    for interruption in [Companion.VoiceInterruption.systemSleep, .microphoneChanged] {
+      let interrupted = Companion(
+        vault: Vault(root: root), defaults: defaults,
+        askLocal: { _, _, partial in
+          await withCheckedContinuation { resumeAnswer = $0 }
+          partial("synthetic interrupted partial")
+          return "synthetic interrupted answer"
+        })
+      interrupted.interruptVoice(interruption)
+      precondition(interrupted.voice.state == "Mic off")
+      interrupted.voice.enabled = true  // Simulate an active mic without starting audio.
+      interrupted.voice.receive?("synthetic spoken question")
+      guard let spokenJob = interrupted.job else { fatalError("missing spoken job") }
+      resumeAnswer = nil
+      while resumeAnswer == nil { await Task.yield() }
+      interrupted.input = "unsent typed draft"
+      interrupted.interruptVoice(interruption)
+      precondition(spokenJob.isCancelled && interrupted.job == nil)
+      precondition(!interrupted.voice.enabled && interrupted.voice.state.contains("Talk to Evie"))
+      precondition(interrupted.input == "unsent typed draft")
+      let status = interrupted.voice.state
+      let reply = interrupted.reply
+      resumeAnswer?.resume()
+      await spokenJob.value
+      precondition(interrupted.reply == reply && interrupted.job == nil)
+      interrupted.input = ""
+      interrupted.voice.receive?("remember stale synthetic speech")
+      precondition(interrupted.input.isEmpty && !interrupted.review && interrupted.job == nil)
+      interrupted.interruptVoice(interruption)
+      precondition(interrupted.voice.state == status && !interrupted.voice.enabled)
+
+      interrupted.voice.enabled = true
+      resumeAnswer = nil
+      interrupted.submit("synthetic typed question")
+      guard let typedJob = interrupted.job else { fatalError("missing typed job") }
+      while resumeAnswer == nil { await Task.yield() }
+      interrupted.interruptVoice(interruption)
+      precondition(!typedJob.isCancelled && interrupted.job != nil)
+      precondition(interrupted.voice.state == status && !interrupted.voice.enabled)
+      resumeAnswer?.resume()
+      await typedJob.value
+      precondition(interrupted.reply == "synthetic interrupted answer" && interrupted.job == nil)
+    }
+
     c.halt()
     precondition(c.job == nil && !c.review && c.topic.isEmpty && !c.revealed)
     print(
-      "PASS: isolated synthetic save/recall/resume, cancelled-job replacement, offline recovery, settings and halt"
+      "PASS: isolated synthetic save/recall/resume, cancelled-job replacement, offline recovery, settings, voice interruptions and halt"
     )
   }
 }
