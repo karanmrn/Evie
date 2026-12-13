@@ -24,10 +24,15 @@ import SwiftUI
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
   }
   func refresh() {
+    updateAppContext()
     do {
       notes = try vault.load()
       error = ""
-      if let id = suggestion?.id { suggestion = notes.first { $0.id == id && $0.app != nil } }
+      if let id = suggestion?.id {
+        suggestion = notes.first {
+          watching && $0.id == id && $0.app != nil && $0.app == currentApp
+        }
+      }
     } catch {
       notes = []
       suggestion = nil
@@ -50,13 +55,32 @@ import SwiftUI
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in Task { @MainActor in self?.activated() } }
   }
+  private func updateAppContext() {
+    guard watching else {
+      currentApp = nil
+      bindApp = false
+      suggestion = nil
+      return
+    }
+    let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    // Opening Evie's panel must retain the external app selected for the next save.
+    if let id, id == Bundle.main.bundleIdentifier { return }
+    if currentApp != id {
+      currentApp = id
+      bindApp = false
+      suggestion = nil
+    }
+  }
   func activated() {
-    guard watching, let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-      id != Bundle.main.bundleIdentifier
+    updateAppContext()
+    if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+      id == Bundle.main.bundleIdentifier
+    {
+      return
+    }
+    guard watching, let id = currentApp,
+      suggestion == nil, Date().timeIntervalSince(lastHint) > 3600
     else { return }
-    currentApp = id
-    bindApp = false
-    guard suggestion == nil, Date().timeIntervalSince(lastHint) > 3600 else { return }
     refresh()
     if let note = hint(id, notes, Date()) {
       suggestion = note
