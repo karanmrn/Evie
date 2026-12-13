@@ -96,6 +96,8 @@ import SwiftUI
     panel.stopReply()
     precondition(!unrelatedJob.isCancelled && c.scanning)
     unrelatedJob.cancel()
-    print("PASS: reply interruption cancels generation or playback without listening or clearing drafts")
+    print(
+      "PASS: reply interruption cancels generation or playback without listening or clearing drafts"
+    )
   }
 }
