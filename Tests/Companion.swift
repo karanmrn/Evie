@@ -135,6 +135,71 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     chat.submit(question)
     chat.halt()
     precondition(!chat.suggestNotes && chat.questionMatches.isEmpty)
+    // Isolated answers never stream unverified text into chat or persist in history.
+    var submitted: [String] = []
+    let grounded = Companion(
+      vault: Vault(root: root), defaults: defaults,
+      askLocal: { prompt, _, partial in
+        submitted.append(prompt)
+        partial("Unverified fragment")
+        return submitted.count == 1 ? "Monday [1]" : "Unsupported [9]"
+      })
+    grounded.submit("remember Orion goes live Monday.")
+    grounded.revealed = true
+    grounded.input = "private draft"
+    grounded.voice.enabled = true
+    grounded.openInquiry()
+    guard let inquiry = grounded.inquiry,
+      let orion = inquiry.notes.first(where: { $0.text.hasPrefix("Orion") })
+    else { fatalError() }
+    precondition(!grounded.voice.enabled && inquiry.selected.isEmpty && submitted.isEmpty)
+    inquiry.question = "When does Orion go live?"
+    inquiry.selected = [orion.id]
+    inquiry.review()
+    precondition(inquiry.request != nil && submitted.isEmpty)
+    inquiry.send()
+    await inquiry.task?.value
+    precondition(
+      submitted.count == 1 && submitted[0].contains("Orion goes live")
+        && !submitted[0].contains(secret) && !submitted[0].contains("private draft"))
+    precondition(
+      inquiry.answer == "Monday [1]" && grounded.input == "private draft"
+        && !grounded.reply.contains("Monday"))
+    inquiry.edit()
+    inquiry.review()
+    inquiry.send()
+    await inquiry.task?.value
+    precondition(inquiry.answer == nil && !inquiry.error.isEmpty)
+    inquiry.edit()
+    inquiry.review()
+    try grounded.vault.delete(orion)
+    inquiry.send()
+    await inquiry.task?.value
+    precondition(submitted.count == 2 && inquiry.answer == nil && !inquiry.error.isEmpty)
+    grounded.halt()
+    precondition(grounded.inquiry == nil)
+    var release: CheckedContinuation<Void, Never>?
+    let slow = Companion(
+      vault: Vault(root: root), defaults: defaults,
+      askLocal: { _, _, partial in
+        await withCheckedContinuation { release = $0 }
+        partial("Late text")
+        return "Private stale answer [1]"
+      })
+    slow.revealed = true
+    slow.openInquiry()
+    let pending = slow.inquiry!
+    pending.question = question
+    pending.selected = [pending.notes.first!.id]
+    pending.review()
+    pending.send()
+    let old = pending.task!
+    while release == nil && pending.error.isEmpty { await Task.yield() }
+    slow.choose("another-model")
+    precondition(old.isCancelled && slow.inquiry == nil)
+    release!.resume()
+    await old.value
+    precondition(pending.answer == nil && pending.request == nil && !slow.reply.contains("stale"))
     var resumeAnswer: CheckedContinuation<Void, Never>?
     let delayed = Companion(
       vault: Vault(root: root), defaults: defaults,

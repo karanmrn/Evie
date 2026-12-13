@@ -20,9 +20,29 @@ import SwiftUI
     didSet { if !suggestNotes { clearMatches() } }
   }
   @Published private(set) var questionMatches: [Note] = []
+  private var matchedQuestion = ""
+  @Published var inquiry: NoteInquiry? {
+    didSet { oldValue?.close() }
+  }
+
+  func openInquiry() {
+    guard revealed, inquiry == nil, job == nil, !voice.dictating, !scanning, screenText.isEmpty
+    else { return }
+    let sources = questionMatches.isEmpty ? matchingNotes : questionMatches
+    guard !sources.isEmpty else { return }
+    voice.stop()
+    discovery?.cancel()
+    matchTask?.cancel()
+    typedExchange = nil
+    modelSession = nil
+    modelConversation.clear()
+    inquiry = NoteInquiry(
+      notes: sources, question: matchedQuestion, model: backend, vault: vault, ask: askLocal)
+  }
   private(set) var matchTask: Task<Void, Never>?
 
   func clearMatches(showAll: Bool = false) {
+    matchedQuestion = ""
     matchTask?.cancel()
     matchTask = nil
     if !questionMatches.isEmpty {
@@ -43,6 +63,7 @@ import SwiftUI
       guard !Task.isCancelled, let self else { return }
       self.matchTask = nil
       guard self.suggestNotes, !self.revealed, !candidates.isEmpty else { return }
+      self.matchedQuestion = question
       self.questionMatches = candidates
     }
   }
@@ -90,7 +111,9 @@ import SwiftUI
   @Published var currentApp: String?
   @Published var review = false
   @Published var error = ""
-  @Published var backend: String
+  @Published var backend: String {
+    didSet { if oldValue != backend { inquiry = nil } }
+  }
   @Published var options = [String]()
   @Published var screenText = ""
   @Published var scanning = false
@@ -193,6 +216,7 @@ import SwiftUI
   @Published private(set) var inputRevision = UUID()
 
   func interruptVoice(_ reason: VoiceInterruption) {
+    if reason == .systemSleep { inquiry = nil }
     if reason == .microphoneChanged { inputRevision = UUID() }
     let pendingSpeech = job != nil && jobIsSpoken
     let voiceActive = voice.enabled || voice.dictating || voice.isSpeaking || pendingSpeech
@@ -302,7 +326,7 @@ import SwiftUI
     continuation: RecentExchange? = nil,
     useCalculator: Bool = true
   ) {
-    guard !voice.dictating, !scanning, screenText.isEmpty,
+    guard inquiry == nil, !voice.dictating, !scanning, screenText.isEmpty,
       !spoken || (voice.enabled && input.isEmpty && !review)
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -457,6 +481,7 @@ import SwiftUI
     }
   }
   func halt() {
+    inquiry = nil
     suggestNotes = false
     tokenIndex = ExactIndex()
     lastSearch = nil
