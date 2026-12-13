@@ -13,7 +13,19 @@ import SwiftUI
   @Published var input = ""
   @Published var topic = ""
   @Published var revealed = false
-  @Published var notes = [Note]()
+  @Published var notes = [Note]() {
+    didSet { lastSearch = nil }
+  }
+  // The panel redraws for streaming text and edits unrelated to search. Retain
+  // one result; resolving the date window on each read handles local midnight.
+  private var lastSearch: (query: RecallQuery, matches: [Note])?
+  var matchingNotes: [Note] {
+    guard let query = parseRecallQuery(topic, now: Date()) else { return [] }
+    if let lastSearch, lastSearch.query == query { return lastSearch.matches }
+    let matches = exactMatches(query, notes)
+    lastSearch = (query, matches)
+    return matches
+  }
   @Published var suggestion: Note?
   @Published var watching = false
   @Published var audible = false
@@ -286,7 +298,7 @@ import SwiftUI
         return
       }
       do {
-        refresh()  // Recheck the active app before using a pending link.
+        updateAppContext()  // Recheck the active app without loading every note twice.
         let checkpoint = lower.hasPrefix("checkpoint ")
         let text = checkpoint ? "Checkpoint: " + line.dropFirst(11) : String(line.dropFirst(9))
         _ = try vault.save(text, app: bindApp ? currentApp : nil)
@@ -305,7 +317,7 @@ import SwiftUI
       refresh()
       topic = line
       revealed = !spoken
-      reply = search(line, notes).isEmpty ? "No exact match." : "Saved notes · newest first"
+      reply = matchingNotes.isEmpty ? "No exact match." : "Saved notes · newest first"
       return
     }
     let prompt =

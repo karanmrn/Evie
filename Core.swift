@@ -88,7 +88,7 @@ func search(_ query: String, _ notes: [Note]) -> [Note] {
 }
 
 /// Shared lexical/semantic recall constraints. `window` includes its start, not its end.
-struct RecallQuery {
+struct RecallQuery: Equatable {
   let terms: [String]
   let window: Range<Date>?
 }
@@ -156,6 +156,10 @@ func parseRecallQuery(_ query: String, now: Date, calendar: Calendar = .current)
 
 func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .current) -> [Note] {
   guard let parsed = parseRecallQuery(query, now: now, calendar: calendar) else { return [] }
+  return exactMatches(parsed, notes)
+}
+
+func exactMatches(_ parsed: RecallQuery, _ notes: [Note]) -> [Note] {
   let keys = Set(parsed.terms)
   return notes.filter { note in
     if let window = parsed.window, !window.contains(note.date) { return false }
