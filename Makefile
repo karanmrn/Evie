@@ -11,6 +11,8 @@ test:
 	.build/tests
 	swiftc Core.swift Checkpoint.swift Tests/preview.swift -o .build/preview-tests
 	.build/preview-tests
+	xcrun swiftc -target arm64-apple-macos26.0 Core.swift Voice.swift Tests/SpeechRate.swift -o .build/speech-tests
+	.build/speech-tests
 run: build
 	open $(APP)
 

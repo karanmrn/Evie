@@ -1,32 +1,65 @@
 import FoundationModels
 import SwiftUI
 
+private let peach = Color(red: 1, green: 0.72, blue: 0.58)
+private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
+
+// Layered contours give the voice a recognizable shape even without motion.
+private struct Ribbon: View {
+  let active: Bool
+  var body: some View {
+    Canvas { context, size in
+      let width = size.width
+      let mid = size.height / 2
+      let tint = Gradient(colors: [.clear, .purple, .pink, peach, .orange, .clear])
+      for i in 0..<55 {
+        let t = Double(i) / 54
+        var p = Path()
+        for j in 0...160 {
+          let u = Double(j) / 160
+          let envelope = pow(sin(u * .pi), 2)
+          let wave = sin(u * 9 + t * 3.5) + 0.45 * cos(u * 16 - t * 2)
+          let y = mid + envelope * (wave * (active ? 32 : 24) + (t - 0.5) * 26)
+          let pt = CGPoint(x: u * width, y: y)
+          if j == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        context.opacity = 0.26 + t * 0.46
+        context.stroke(
+          p, with: .linearGradient(tint, startPoint: .zero, endPoint: CGPoint(x: width, y: 0)),
+          lineWidth: 0.8)
+      }
+    }.frame(height: 124).background(
+      RadialGradient(
+        colors: [.pink.opacity(active ? 0.19 : 0.09), .clear], center: .center, startRadius: 4,
+        endRadius: 62)
+    ).accessibilityHidden(true)
+  }
+}
+
 struct Panel: View {
   @ObservedObject var c: Companion
   @ObservedObject var voice: Voice
   @State private var removing: Note?
   var model: String { c.backend.isEmpty ? "Apple Intelligence" : c.backend }
   var body: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      HStack {
-        Image(systemName: "waveform.circle.fill").font(.largeTitle).foregroundStyle(.teal)
-        VStack(alignment: .leading) {
-          Text("Evie").font(.title2.bold())
-          Text(voice.state).font(.caption).foregroundStyle(.secondary)
-        }
+    VStack(alignment: .leading, spacing: 18) {
+      HStack(spacing: 12) {
+        Text("Evie").font(.system(size: 27, weight: .medium, design: .serif))
+        Circle().fill(voice.enabled ? .mint : peach.opacity(0.6)).frame(width: 6, height: 6)
+        Text(voice.state).font(.callout).foregroundStyle(.secondary)
         Spacer()
-        Button("Stop all") { c.halt() }.keyboardShortcut(".")
+        Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
+          .secondary)
         Button {
           c.setup.toggle()
         } label: {
-          Image(systemName: c.setup ? "xmark" : "gearshape")
-        }.accessibilityLabel(c.setup ? "Close setup" : "Setup")
+          Image(systemName: c.setup ? "xmark" : "slider.horizontal.3").frame(width: 30, height: 30)
+            .background(.white.opacity(0.08), in: Circle())
+        }.buttonStyle(.plain).accessibilityLabel(c.setup ? "Close settings" : "Settings")
       }
-      Divider()
       if c.setup {
-        Text("Make yourself at home").font(.title3.bold())
-        Text("Start with a checkpoint. Notes stay as plain text on this Mac, even without a model.")
-        Text("1   Choose an intelligence model").bold()
+        Text("Make Evie yours").font(.system(size: 25, weight: .medium, design: .serif))
+        Text("Intelligence").bold().foregroundStyle(peach)
         Picker("Model", selection: Binding(get: { c.backend }, set: { c.choose($0) })) {
           Text("Apple Intelligence").tag("")
           ForEach(Array(Set(c.options + [c.backend])).filter { !$0.isEmpty }.sorted(), id: \.self) {
@@ -43,28 +76,48 @@ struct Panel: View {
         Text(
           "Only use an Ollama server you trust at 127.0.0.1:11434. It receives your prompts. Changing models stops active tasks."
         ).font(.caption).foregroundStyle(.secondary)
-        Text("2   Choose when to listen").bold()
-        Text(
-          "Mic off by default. Enable it in the main panel for on-device US English recognition. Say “Hey Evie” before each request."
-        ).font(.callout)
+        Divider()
+        HStack {
+          Text("Speaking speed").bold().foregroundStyle(peach)
+          Spacer()
+          Text(String(format: "%.1f×", voice.speed)).monospacedDigit()
+          Button("Reset") { voice.speed = 1 }.disabled(abs(voice.speed - 1) < 0.001)
+        }
+        HStack {
+          Image(systemName: "tortoise")
+          Slider(value: $voice.speed, in: 0.5...1.5, step: 0.1).accessibilityLabel("Speaking speed")
+            .accessibilityValue(String(format: "%.1f times", voice.speed))
+          Image(systemName: "hare")
+          Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
+        }
         Toggle("Speak answers aloud", isOn: $c.audible)
         Toggle(
           "App reminders · use active app ID",
           isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
-        Text(c.reply).font(.callout).lineLimit(3)
-        Button("Open Evie") {
+        if c.reply != "What do you want to pick up again?" {
+          Text(c.reply).font(.callout).lineLimit(3)
+        }
+        Button("Done") {
           UserDefaults.standard.set(true, forKey: "started")
           c.setup = false
         }.buttonStyle(.borderedProminent)
       } else {
         HStack {
-          Button(voice.enabled ? "Mute" : "Enable mic") {
+          Button {
             if voice.enabled { voice.stop() } else { voice.start() }
+          } label: {
+            Label(
+              voice.enabled ? "Mute" : "Enable mic",
+              systemImage: voice.enabled ? "mic.slash" : "mic")
           }.disabled(c.scanning || !c.screenText.isEmpty)
-          Toggle("Speak", isOn: $c.audible)
+          Toggle("Speak", isOn: $c.audible).toggleStyle(.switch).controlSize(.small)
           Spacer()
-          Button("Read region") { c.scan() }.disabled(c.scanning || !c.input.isEmpty)
-        }
+          Button {
+            c.scan()
+          } label: {
+            Label("Read region", systemImage: "viewfinder")
+          }.disabled(c.scanning || !c.input.isEmpty)
+        }.buttonStyle(.borderless)
         if c.scanning || !c.screenText.isEmpty {
           Text(c.reply)
           if !c.screenText.isEmpty {
@@ -93,28 +146,50 @@ struct Panel: View {
             }
           }
 
-          Text(model).font(.caption.bold()).foregroundStyle(.secondary)
-          ScrollView {
-            Text(c.reply).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-          }.frame(height: 105)
-          HStack {
-            TextField("Ask, remember … or recall …", text: $c.input).onSubmit { c.submit(c.input) }
-            Button(c.review ? "Save" : "Go") { c.submit(c.input) }.buttonStyle(.borderedProminent)
+          if !c.revealed && c.suggestion == nil {
+            Ribbon(active: voice.enabled || voice.state.contains("Speaking"))
           }
-          HStack {
-            Button("Checkpoint") { c.input = "checkpoint " + c.input }
-            Button("Resume") { c.submit("resume " + c.input) }
-            Spacer()
-            Button(c.revealed ? "Hide notes" : "Show notes") { c.revealed.toggle() }
-          }
-          if !c.revealed {
-            Text(
-              "Write where you left off, click Checkpoint, then Go. To pick up again, enter a topic and click Resume."
-            ).font(.callout).foregroundStyle(.secondary)
-            Text(
-              "Read region pauses listening and reminders. Select text on screen, then reopen Evie to review it."
-            ).font(.caption).foregroundStyle(.secondary)
+          if c.reply == "What do you want to pick up again?" && !c.revealed {
+            Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))
+              .frame(maxWidth: .infinity)
           } else {
+            ScrollView {
+              Text(c.reply).font(.body).lineSpacing(4).textSelection(.enabled).frame(
+                maxWidth: .infinity, alignment: .leading)
+            }.frame(height: c.revealed ? 50 : 105)
+          }
+          HStack {
+            TextField("Ask Evie or type a note…", text: $c.input).textFieldStyle(.plain).font(
+              .system(size: 15)
+            ).onSubmit { c.submit(c.input) }
+            Button {
+              c.submit(c.input)
+            } label: {
+              Image(systemName: c.review ? "checkmark" : "arrow.up").font(.headline)
+                .foregroundStyle(dusk).frame(width: 32, height: 32).background(peach, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel(c.review ? "Save" : "Send")
+          }.padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 17))
+            .overlay(RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.15)))
+          HStack {
+            Button {
+              c.input = "checkpoint " + c.input
+            } label: {
+              Label("Checkpoint", systemImage: "bookmark")
+            }.help("Add a checkpoint prefix, then press Return to save.")
+            Spacer()
+            Button {
+              c.submit("resume " + c.input)
+            } label: {
+              Label("Resume", systemImage: "clock.arrow.circlepath")
+            }.help("Resume the latest checkpoints for this topic.")
+            Spacer()
+            Button {
+              c.revealed.toggle()
+            } label: {
+              Label(c.revealed ? "Hide notes" : "Notes", systemImage: "note.text")
+            }
+          }.buttonStyle(.plain).foregroundStyle(peach)
+          if c.revealed {
             TextField("Search notes", text: $c.topic)
             ScrollView {
               LazyVStack(alignment: .leading, spacing: 10) {
@@ -140,7 +215,7 @@ struct Panel: View {
       if !c.error.isEmpty { Text(c.error).foregroundStyle(.red) }
       Divider()
       HStack {
-        Text("Local preview · 0.1").foregroundStyle(.secondary)
+        Label(model, systemImage: "cpu").foregroundStyle(.secondary).lineLimit(1)
         Spacer()
         Button("Refresh") { c.refresh() }
         Button("Quit") {
@@ -148,7 +223,13 @@ struct Panel: View {
           NSApp.terminate(nil)
         }
       }
-    }.padding(20).frame(width: 420).onAppear { c.refresh() }.onDisappear {
+    }.padding(24).frame(width: 454).background(
+      LinearGradient(
+        colors: [Color(red: 0.15, green: 0.11, blue: 0.18), dusk], startPoint: .topLeading,
+        endPoint: .bottomTrailing)
+    ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
+      c.refresh()
+    }.onDisappear {
       c.revealed = false
       if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
     }

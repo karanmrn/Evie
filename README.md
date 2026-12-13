@@ -6,7 +6,7 @@ Evie is a macOS menu-bar preview for saving and finding short decision notes. It
 
 Quit any previous Evie. Build locally with `bash ci/verify.sh && bash ci/package.sh`, open `.build/Evie.dmg`, drag Evie into Applications, and launch it. Evie opens in a centered window with a Dock icon. Use the waveform menu → Show Evie to bring it back. Closing the window is not the same as Stop all or Quit.
 
-1. Choose Apple Intelligence if available. Alternatively start a trusted local Ollama server with a downloaded model, click Find Ollama models and select it. Click Open Evie. Reopen setup with the gear.
+1. Choose Apple Intelligence if available. Alternatively start a trusted local Ollama server with a downloaded model, click Find Ollama models and select it. Use Speaking speed to adjust the voice rate from 0.5× to 1.5×. Preview plays a sample even if Speak is off. Reset returns to 1×. Evie remembers the setting. Click Done. Reopen settings with the sliders at top right.
 2. Type `checkpoint Atlas: test offline sync next` and press Return. Restart, type `resume Atlas` and see up to three dated checkpoints. No AI required. Voice saves are drafts; private resume requires typing.
 3. Read region stops listening, speech and reminders. Drag over text, then reopen the panel. Review the OCR excerpt (first 3,000 characters) before clicking Explain, or discard it. May require Screen Recording permission. Capture uses a temporary image with best-effort cleanup, not continuous screen access. Avoid sensitive content.
 
@@ -45,7 +45,7 @@ Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the 
 
 These require a person at a Mac; the automated Core tests do not launch the app or verify its UI. Use synthetic notes, and leave the microphone disabled for the basic checks.
 
-1. Quit any existing instance, run `make run`, and confirm the Evie window opens setup on first use. With one copy running, run `swift ci/visible.swift` to check window geometry on the main display. Click Open Evie and check for **Mic off** and app reminders off.
+1. Quit any existing instance, run `make run`, and confirm the Evie window opens setup on first use. With one copy running, run `swift ci/visible.swift` to check window geometry on the main display. Click Done and check for **Mic off** and app reminders off.
 2. Save the synthetic Atlas note from the quick start. Confirm **Saved on this Mac.** Quit, reopen the built app, and recall Atlas. Confirm the original text appears; type `recall bananas` and confirm no match.
 3. Use Hide notes and Show notes, then delete the synthetic note and confirm deletion. Quit and reopen; confirm the note no longer appears. Check that Stop all returns the panel to its paused state and turns off app reminders.
 4. Optional reminder check: enable app reminders, activate an app, confirm its identifier in Evie and select Link next save. Save a synthetic note. Backdate only that test note's ISO timestamp by six months, use Refresh, then reactivate the app and check the hint. Choose Don't suggest again, restart, re-enable reminders and verify the hint stays dismissed. Never change system time.
