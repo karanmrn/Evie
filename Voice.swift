@@ -9,11 +9,16 @@ import Speech
   @Published var speed: Double {
     didSet { defaults.set(speed, forKey: "speechSpeed") }
   }
+  @Published var extraEndOfSpeechPause: Double {
+    didSet { defaults.set(extraEndOfSpeechPause, forKey: "extraEndOfSpeechPause") }
+  }
 
   init(defaults: UserDefaults = .standard) {
     self.defaults = defaults
     let saved = defaults.double(forKey: "speechSpeed")
     speed = (0.5...1.5).contains(saved) ? saved : 1
+    let savedPause = defaults.double(forKey: "extraEndOfSpeechPause")
+    extraEndOfSpeechPause = (0...1.5).contains(savedPause) ? savedPause : 0
   }
 
   private let synth = AVSpeechSynthesizer()
@@ -21,6 +26,45 @@ import Speech
   private var player: AVAudioPlayerNode?
   private var pending = 0
   private var synthesisEnded = false
+  private var chunks: [String] = []
+  private var waitingForText = false
+  private var rendering = false
+  private var sentences = SentenceQueue()
+  private var replyID: UUID?
+  private var activity = SpeechActivity(trailingSilence: .milliseconds(260))
+  private var activeEnergy = false
+  private var optionalFollowUp = false
+  @Published var followUp = false
+
+  func cancelReply() {
+    replyID = nil
+    if rendering {
+      if enabled && authorized { listen() } else { stop() }
+    }
+  }
+
+  func prepareReply() -> UUID {
+    cancelReply()
+    let id = UUID()
+    replyID = id
+    sentences = SentenceQueue()
+    return id
+  }
+
+  func updateReply(_ id: UUID?, text: String, final: Bool, spoken: Bool) {
+    guard let id, id == replyID else { return }
+    let updates = sentences.consume(text, final: final)
+    if !rendering && !updates.isEmpty {
+      beginPlayback(armAfter: false)
+    }
+    chunks.append(contentsOf: updates)
+    waitingForText = !final
+    if final {
+      replyID = nil
+      optionalFollowUp = spoken && followUp && enabled && authorized
+    }
+    if rendering && synthesisEnded { finishIfDrained() }
+  }
   private let engine = AVAudioEngine()
   private var recognition: SFSpeechRecognitionTask?
   private var generation = 0
@@ -68,11 +112,17 @@ import Speech
   func stop(_ message: String = "Mic off") {
     pause()
     endCheck()
+    replyID = nil
+    followUp = false
     authorized = false
     enabled = false
     state = message
   }
   private func pause() {
+    if rendering { replyID = nil }
+    rendering = false
+    waitingForText = false
+    chunks.removeAll()
     generation += 1
     synth.stopSpeaking(at: .immediate)
     player?.removeTap(onBus: 0)
@@ -82,6 +132,9 @@ import Speech
     playback = nil
     pending = 0
     resumeArmed = false
+    optionalFollowUp = false
+    activeEnergy = false
+    activity = SpeechActivity(trailingSilence: .milliseconds(260))
     synthesisEnded = false
     level = 0
     timer?.cancel()
@@ -201,12 +254,26 @@ import Speech
     } else {
       // A pending turn owns rollover until it settles, even if the session timer fires.
       turn = Task {
-        let quietMillis = command == nil ? 1250 : (command == "" ? 700 : 800)
+        let quietMillis = endOfSpeechPauseMilliseconds(for: command)
         try? await Task.sleep(for: .milliseconds(quietMillis))
+        // Energy may delay an addressed turn, never create or suppress one.
+        // Bound the delay for fans, music, or a missing audio callback.
+        if let command, !command.isEmpty {
+          for _ in 0..<4 {
+            guard !Task.isCancelled, generation == token else { return }
+            if !activeEnergy { break }
+            try? await Task.sleep(for: .milliseconds(100))
+          }
+        }
         guard !Task.isCancelled else { return }
         finishTurn(command, token: token)
       }
     }
+  }
+
+  func endOfSpeechPauseMilliseconds(for command: String?) -> Int {
+    let base = command == nil ? 1250 : (command == "" ? 700 : 800)
+    return base + Int((extraEndOfSpeechPause * 1000).rounded())
   }
 
   private func finishTurn(_ command: String?, token: Int) {
@@ -237,11 +304,23 @@ import Speech
   }
 
   func speak(_ text: String, armAfter: Bool = false) {
+    replyID = nil
+    beginPlayback(armAfter: armAfter)
+    render(text)
+  }
+
+  private func beginPlayback(armAfter: Bool) {
     pause()
+    rendering = true
+    synthesisEnded = true
     resumeArmed = armAfter
     // A cancelled permission request must not turn into a restart after playback.
     if !authorized { enabled = false }
     state = "Speaking · mic paused"
+  }
+
+  private func render(_ text: String) {
+    synthesisEnded = false
     let token = generation
     synth.write(utterance(text)) { @Sendable [weak self] audio in
       let pcm = audio as? AVAudioPCMBuffer
@@ -310,12 +389,13 @@ import Speech
   }
 
   private func finishIfDrained() {
-    if synthesisEnded && pending == 0 { finishSpeech() }
+    guard synthesisEnded && pending == 0 else { return }
+    if !chunks.isEmpty { render(chunks.removeFirst()) } else if !waitingForText { finishSpeech() }
   }
 
   private func finishSpeech() {
     if enabled, authorized {
-      listen(armed: resumeArmed)
+      listen(armed: resumeArmed || (optionalFollowUp && followUp))
     } else {
       stop()
     }
@@ -323,9 +403,17 @@ import Speech
 
   // Measure rendered audio, not synthesis callbacks, which can run far ahead of playback.
   private nonisolated func meter(_ buffer: AVAudioPCMBuffer, token: Int) {
-    let value = Self.measure(buffer)
+    let rms = Self.rms(buffer)
+    let value = Self.displayLevel(rms)
+    let duration = Double(buffer.frameLength) / buffer.format.sampleRate
     DispatchQueue.main.async { [weak self] in
       guard let self, self.generation == token else { return }
+      if self.installed, duration.isFinite, duration > 0,
+        let event = self.activity.observe(rms: rms, for: .seconds(duration))
+      {
+        self.activeEnergy = event == .speechStarted
+        if event == .endpoint { self.activity.reset() }
+      }
       if abs(self.level - value) > 0.025 || (value == 0 && self.level != 0) {
         self.level = value
       }
@@ -333,6 +421,12 @@ import Speech
   }
 
   nonisolated static func measure(_ buffer: AVAudioPCMBuffer) -> Double {
+    displayLevel(rms(buffer))
+  }
+  private nonisolated static func displayLevel(_ rms: Double) -> Double {
+    rms > 0 ? min(1, max(0, 1 + 20 * log10(rms) / 55)) : 0
+  }
+  private nonisolated static func rms(_ buffer: AVAudioPCMBuffer) -> Double {
     guard let samples = buffer.floatChannelData, buffer.frameLength > 0 else { return 0 }
     let stride = buffer.stride
     var power = 0.0
@@ -345,6 +439,6 @@ import Speech
     // Map mean square power from -55 dBFS (room noise) to 0 dBFS.
     guard power.isFinite, power > 0 else { return 0 }
     let mean = power / (Double(buffer.frameLength) * Double(buffer.format.channelCount))
-    return min(1, max(0, 1 + 10 * log10(mean) / 55))
+    return min(1, sqrt(mean))
   }
 }

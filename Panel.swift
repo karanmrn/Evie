@@ -100,6 +100,16 @@ struct Panel: View {
           Image(systemName: "hare")
           Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
         }
+        HStack {
+          Text("Extra end-of-speech pause").bold().foregroundStyle(peach)
+          Spacer()
+          Text(String(format: "+%.1f s", voice.extraEndOfSpeechPause)).monospacedDigit()
+          Button("Reset") { voice.extraEndOfSpeechPause = 0 }
+            .disabled(voice.extraEndOfSpeechPause < 0.001)
+        }
+        Slider(value: $voice.extraEndOfSpeechPause, in: 0...1.5, step: 0.1)
+          .accessibilityLabel("Extra end-of-speech pause")
+          .accessibilityValue(String(format: "%.1f seconds", voice.extraEndOfSpeechPause))
         Toggle("Speak answers aloud", isOn: Binding(get: { c.audible }, set: c.setSpeech))
         Toggle(
           "App reminders · use active app ID",
@@ -131,14 +141,17 @@ struct Panel: View {
         }.buttonStyle(.borderless)
         if voice.enabled {
           HStack {
-            Button("Ask now") { voice.askNow() }
-              .disabled(!c.input.isEmpty || c.review)
+            Button(voice.state.hasPrefix("Speaking") || c.job != nil ? "Interrupt" : "Ask now") {
+              c.interrupt()
+            }
+            .disabled(!c.input.isEmpty || c.review)
             Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
               if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
             }
             Spacer()
             Text(c.audible ? "Say “Hey Evie”" : "Replies muted").foregroundStyle(.secondary)
           }
+          Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp).font(.callout)
           if let check = voice.wakeCheck {
             Text(check).font(.callout).foregroundStyle(peach).lineLimit(2)
           }

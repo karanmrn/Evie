@@ -19,7 +19,16 @@ import SwiftUI
   func setSpeech(_ value: Bool) {
     UserDefaults.standard.set(value, forKey: "voiceReplies")
     audible = value
-    if !value && voice.state.hasPrefix("Speaking") { voice.stop() }
+    if !value { voice.cancelReply() }
+  }
+  func interrupt() {
+    job?.cancel()
+    job = nil
+    modelConversation.clear()
+    modelSession = nil
+    voice.cancelReply()
+    if voice.enabled { voice.askNow() }
+    reply = voice.enabled ? "Go ahead…" : "Interrupted."
   }
   @Published var bindApp = false
   @Published var currentApp: String?
@@ -159,6 +168,7 @@ import SwiftUI
     guard !line.isEmpty else { return }
     let previousJob = job
     previousJob?.cancel()
+    voice.cancelReply()
     // An ambient request must not inherit a private typed conversation.
     if previousJob != nil || spoken || isolated {
       modelSession = nil
@@ -209,6 +219,7 @@ import SwiftUI
       reply = search(line, notes).isEmpty ? "No matching note." : "Saved notes · newest first"
       return
     }
+    let speechID = audible && !isolated ? voice.prepareReply() : nil
     if !backend.isEmpty {
       let model = backend
       reply = "Asking " + model + "…"
@@ -217,6 +228,7 @@ import SwiftUI
           let partial: @MainActor (String) -> Void = { text in
             guard !Task.isCancelled else { return }
             self.reply = text
+            self.voice.updateReply(speechID, text: text, final: false, spoken: spoken)
           }
           let answer: String
           if model.hasPrefix(LMStudio.prefix) {
@@ -227,8 +239,13 @@ import SwiftUI
           }
           guard !Task.isCancelled else { return }
           reply = answer
-          if audible && !isolated { voice.speak(answer) }
-        } catch { if !Task.isCancelled { reply = error.localizedDescription } }
+          voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
+        } catch {
+          if !Task.isCancelled {
+            voice.cancelReply()
+            reply = error.localizedDescription
+          }
+        }
         if !Task.isCancelled { job = nil }
       }
       return
@@ -262,16 +279,21 @@ import SwiftUI
         for try await snapshot in session.streamResponse(to: line) {
           guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
           answer = snapshot.content
-          if !answer.isEmpty { reply = answer }
+          if !answer.isEmpty {
+            reply = answer
+            voice.updateReply(speechID, text: answer, final: false, spoken: spoken)
+          }
         }
         guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
         if answer.isEmpty {
+          voice.cancelReply()
           reply = "No answer. Try another question."
           return
         }
-        if audible && !isolated { voice.speak(answer) }
+        voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
       } catch {
         if !Task.isCancelled, modelConversation.isCurrent(request.id) {
+          voice.cancelReply()
           reply = "Could not answer locally. Try a shorter question."
         }
       }
