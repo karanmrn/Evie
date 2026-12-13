@@ -1,17 +1,42 @@
 # Evie · local 0.1 preview
 
-Pick up a decision you made months ago. Apple Silicon, macOS 26+, Xcode command line tools with Swift and macOS 26 SDK or later. From this directory run `make test` then `make run`. Quit an existing instance before rebuilding. Local ad-hoc signature only; permissions may reset after rebuild. No installer or public release.
+Evie is a macOS menu-bar preview for saving and finding short decision notes. It also has optional app reminders, speech recognition, and local model answers. There is no installer or public release.
 
-1. Open Evie in the menu bar. Type `remember Atlas uses SQLite because search must work offline` and press Return. No microphone, account or model required.
-2. Quit, reopen with `open .build/Evie.app`, and ask `What did we decide about Atlas?` or `recall Atlas`. Dated results are original notes, newest first. Search is word-based, not semantic. Show notes to browse; dates open Markdown in your default handler. Use Delete to remove a local file permanently. There is no backup or cross-device deletion.
-3. For app reminders, enable the toggle, activate an app and check its identifier in Evie. Select Link next save before saving. After 90 days an activation can cause a quiet menu hint. Read here shows the text; Don't suggest again creates a muted marker. This is app-level, not project matching or proof that the decision is still valid. At most one new hint per hour per process. No screen capture. Reminders reset to off at launch.
-4. Optional: enable mic and grant Speech and Microphone access. Requires US English on-device recognition. Say “Hey Evie, recall Atlas” in a fresh utterance, or say “Evie” then speak within seven seconds. Open the panel for results; voice recall requires Show notes. Voice saves are drafts awaiting explicit confirmation. This transcribes ambient speech locally while enabled, not a dedicated wake-word detector. It can mishear, miss speech during recognition restarts or stop on errors. Check status; type instead if unavailable. Never use as speaker authentication.
-5. Other questions go to Apple's on-device Foundation Models when available. Each question stands alone. The model receives no vault or screen context. Optional spoken answers pause listening, not full duplex. Stop all cancels the local request, silences speech, turns off listening and app awareness. Quit exits the process.
+## Developer setup
 
-Local notes are **plaintext** under `~/Library/Application Support/Evie/Notes/`, not in Git. Use synthetic examples only in this preview. Keep generated headers intact. No automatic audio archive, cloud connector, unattended actions or remote worker. No protection from other users of the same unlocked session.
+Requirements: Apple Silicon, macOS 26 or later, and Xcode or Command Line Tools with Swift and the macOS 26 SDK or later. Select the developer tools with `xcode-select` if needed. From the repository root:
 
-## Interactive checks still needed
+```sh
+make test                                      # Core tests with temporary synthetic data
+xcrun swift-format lint --strict *.swift Tests/*.swift
+make build                                     # Builds .build/Evie.app
+```
 
-Test mic denial and local speech model unavailability, a podcast saying Evie, wake after unrelated speech, repeated 45-second renewals, wake-only delay, self-echo, stop during speech, permission changes and sleep/wake. Verify menu icon and hint visibility on real screens. Test Apple Intelligence on/off. With synthetic data only, backdate a linked test note's ISO timestamp by six months, Refresh, reactivate that app and dismiss the hint. Restart and verify it stays dismissed. Never change system time.
+The build compiles for arm64 and applies a local ad-hoc signature. Quit any existing Evie instance before rebuilding; permissions may reset after a rebuild. `make run` builds and opens the app; to reopen an existing build without rebuilding, run `open .build/Evie.app`. CI also checks `Info.plist` with `plutil -lint Info.plist` and verifies the signature with `codesign --verify --strict .build/Evie.app`.
 
-See PLAN.md and research/ for evidence, scope and proposed acceptance tests.
+## Privacy-first quick start
+
+Use synthetic examples only in this preview. Start with typing; do not enable the microphone or app reminders unless you want those features.
+
+1. Run `make run` and open Evie from the menu bar. Type `remember Atlas uses SQLite because search must work offline` and press Return. This path does not require a microphone, account, or model.
+2. Quit using Evie's Quit button, reopen with `open .build/Evie.app`, and type `recall Atlas` or `What did we decide about Atlas?`. Results are dated original notes, newest first. Use Show notes to browse, click a date to open its Markdown file in the default handler, or use Delete and confirm to remove a note.
+3. Use Stop all to cancel the current local model request, silence speech, and turn off listening and app reminders. Quit exits the process.
+
+Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
+
+## Limitations
+
+- Recall uses case-insensitive word matching, not semantic search. It is not a guarantee of relevance or current validity.
+- App reminders are off at launch. If enabled, they use the active app's bundle identifier, not project or screen content. Select Link next save to associate a note; after 90 days, activating that app can show a quiet hint. At most one new hint is shown per hour per process. Don't suggest again writes a muted marker; Read here displays the note. No screen capture is used.
+- Optional voice requires Speech and Microphone permission and available US English on-device recognition. While enabled it transcribes ambient speech locally; it is not a dedicated wake-word detector or speaker authentication. Say “Hey Evie, recall Atlas” in a fresh utterance, or say “Evie” then speak within seven seconds. Open the panel and use Show notes for spoken recall results. Spoken saves are drafts requiring explicit confirmation. Recognition can mishear, miss speech during restarts, or stop on errors; check its status and type instead if unavailable. There is no automatic audio archive.
+- Other questions use Apple's on-device Foundation Models only when available. The model receives no vault or screen context. Use Stop all before switching speakers or sharing your Mac. Optional spoken answers pause listening rather than providing full duplex. There is no cloud connector, unattended action, or remote worker in this preview.
+
+## Manual launch smoke tests
+
+These require a person at a Mac; the automated Core tests do not launch the app or verify its UI. Use synthetic notes, and leave the microphone disabled for the basic checks.
+
+1. Quit any existing instance, run `make run`, and confirm the Evie menu-bar item opens a panel showing **Mic off** and app reminders off.
+2. Save the synthetic Atlas note from the quick start. Confirm **Saved on this Mac.** Quit, reopen the built app, and recall Atlas. Confirm the original text appears; type `recall bananas` and confirm no match.
+3. Use Hide notes and Show notes, then delete the synthetic note and confirm deletion. Quit and reopen; confirm the note no longer appears. Check that Stop all returns the panel to its paused state and turns off app reminders.
+4. Optional reminder check: enable app reminders, activate an app, confirm its identifier in Evie and select Link next save. Save a synthetic note. Backdate only that test note's ISO timestamp by six months, use Refresh, then reactivate the app and check the hint. Choose Don't suggest again, restart, re-enable reminders and verify the hint stays dismissed. Never change system time.
+5. Optional voice and model checks: separately test denied permissions and unavailable on-device speech, a podcast saying Evie, wake after unrelated speech, repeated 45-second renewals, wake-only delay, self-echo, stop during speech, permission changes and sleep/wake. Check Apple Intelligence on and off and verify menu icon and hint visibility on real screens. These scenarios remain interactive checks, not guarantees of reliability.
