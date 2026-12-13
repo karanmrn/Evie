@@ -16,8 +16,13 @@ enum LMStudio {
       let key: String
       let capabilities: Capabilities?
       struct Instance: Decodable {}
-      let loaded_instances: [Instance]?
-      let size_bytes: UInt64?
+      enum CodingKeys: String, CodingKey {
+        case type, key, capabilities
+        case loadedInstances = "loaded_instances"
+        case sizeBytes = "size_bytes"
+      }
+      let loadedInstances: [Instance]?
+      let sizeBytes: UInt64?
       var reasoning: String? {
         capabilities?.reasoning?.allowedOptions?.contains("off") == true ? "off" : nil
       }
@@ -25,9 +30,9 @@ enum LMStudio {
     let models: [Model]
     func suggestion(memory: UInt64) -> Model? {
       available.filter { model in
-        guard let bytes = model.size_bytes, bytes > 0, bytes <= memory / 2 else { return false }
-        return model.loaded_instances?.isEmpty == false
-      }.min { ($0.size_bytes ?? .max) < ($1.size_bytes ?? .max) }
+        guard let bytes = model.sizeBytes, bytes > 0, bytes <= memory / 2 else { return false }
+        return model.loadedInstances?.isEmpty == false
+      }.min { ($0.sizeBytes ?? .max) < ($1.sizeBytes ?? .max) }
     }
     var available: [Model] { models.filter { $0.type == "llm" && !$0.key.isEmpty } }
   }
