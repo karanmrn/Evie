@@ -118,6 +118,13 @@ import SwiftUI
     refresh()
     voice.shouldAcknowledge = { [weak self] in self?.audible == true }
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
+    voice.draftReady = { [weak self] text in self?.acceptDraft(text) }
+  }
+
+  func acceptDraft(_ text: String) {
+    guard input.isEmpty, !review, !scanning, screenText.isEmpty, job == nil else { return }
+    input = text
+    reply = "Review the words below. Edit them before sending."
   }
   func refresh() {
     updateAppContext()
@@ -184,7 +191,8 @@ import SwiftUI
     }
   }
   func submit(_ raw: String, spoken: Bool = false, isolated: Bool = false) {
-    guard !scanning, screenText.isEmpty, !spoken || (input.isEmpty && !review) else { return }
+    guard !voice.dictating, !scanning, screenText.isEmpty, !spoken || (input.isEmpty && !review)
+    else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
     let previousJob = job

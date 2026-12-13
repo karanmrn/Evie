@@ -18,6 +18,15 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: root) }
     let defaults = MemoryDefaults()
     let c = Companion(vault: Vault(root: root), defaults: defaults)
+    c.acceptDraft("Hey Siri, remember this exactly")
+    precondition(c.input == "Hey Siri, remember this exactly" && c.job == nil && c.notes.isEmpty)
+    c.acceptDraft("do not overwrite")
+    precondition(c.input == "Hey Siri, remember this exactly")
+    c.input = ""
+    c.acceptDraft("remember synthetic cobalt checkpoint")
+    precondition(c.notes.isEmpty && c.job == nil)
+    c.halt()
+    precondition(c.input.isEmpty)
     c.submit("remember synthetic cobalt checkpoint")
     precondition(c.notes.count == 1 && c.reply == "Saved on this Mac.")
     c.submit("recall cobalt")

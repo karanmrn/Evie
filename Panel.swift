@@ -144,12 +144,23 @@ struct Panel: View {
             Button(voice.state.hasPrefix("Speaking") || c.job != nil ? "Interrupt" : "Ask now") {
               c.interrupt()
             }
-            .disabled(!c.input.isEmpty || c.review)
+            .disabled(!c.input.isEmpty || c.review || voice.dictating)
+            Button(voice.dictating ? "Finish" : "Dictate") {
+              if voice.dictating { voice.finishDraft() } else { voice.dictate() }
+            }.disabled(
+              !voice.dictating
+                && (!c.input.isEmpty || c.review || c.job != nil
+                  || voice.state.hasPrefix("Speaking"))
+            )
+            .help("Dictate up to 30 seconds into an editable draft. Nothing sends automatically.")
             Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
               if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
             }
+            .disabled(voice.dictating)
             Spacer()
-            Text(c.audible ? "Say “Hey Evie”" : "Replies muted").foregroundStyle(.secondary)
+            if !voice.dictating {
+              Text(c.audible ? "Hey Evie" : "Muted").foregroundStyle(.secondary)
+            }
           }
           Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp).font(.callout)
           if let check = voice.wakeCheck {
@@ -210,14 +221,16 @@ struct Panel: View {
               Image(systemName: c.review ? "checkmark" : "arrow.up").font(.headline)
                 .foregroundStyle(dusk).frame(width: 32, height: 32).background(peach, in: Circle())
             }.buttonStyle(.plain).accessibilityLabel(c.review ? "Save" : "Send")
-          }.padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 17))
-            .overlay(RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.15)))
+          }.disabled(voice.dictating).padding(12).background(
+            .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 17)
+          )
+          .overlay(RoundedRectangle(cornerRadius: 17).stroke(.white.opacity(0.15)))
           HStack {
             Button {
               c.input = "checkpoint " + c.input
             } label: {
               Label("Checkpoint", systemImage: "bookmark")
-            }.help("Add a checkpoint prefix, then press Return to save.")
+            }.disabled(voice.dictating).help("Add a checkpoint prefix, then press Return to save.")
             Spacer()
             Button {
               c.submit("resume " + c.input)

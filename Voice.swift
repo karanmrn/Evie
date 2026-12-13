@@ -120,6 +120,42 @@ import Speech
     listen(armed: true)
   }
   var receive: ((String) -> Void)?
+  var draftReady: ((String) -> Void)?
+  @Published private(set) var dictating = false
+  private var draftRequest: SFSpeechAudioBufferRecognitionRequest?
+  private var draftText = ""
+
+  func dictate() {
+    guard enabled, authorized, !rendering, !dictating else { return }
+    endCheck()
+    listen(draft: true)
+  }
+
+  func finishDraft() {
+    guard dictating, let request = draftRequest else { return }
+    draftRequest = nil
+    state = "Finishing dictation…"
+    engine.stop()
+    if installed {
+      engine.inputNode.removeTap(onBus: 0)
+      installed = false
+    }
+    timer?.cancel()
+    request.endAudio()
+    let token = generation
+    timer = Task {
+      try? await Task.sleep(for: .seconds(2))
+      guard !Task.isCancelled, generation == token else { return }
+      closeDraft()
+    }
+  }
+
+  private func closeDraft() {
+    guard dictating else { return }
+    let text = draftText
+    stop(text.isEmpty ? "No words heard · mic off" : "Draft ready · mic off")
+    if !text.isEmpty { draftReady?(text) }
+  }
 
   func stop(_ message: String = "Mic off") {
     pause()
@@ -158,6 +194,9 @@ import Speech
     followUpInProgress = false
     previousGreeting = false
     caption = ""
+    dictating = false
+    draftRequest = nil
+    draftText = ""
     engine.stop()
     if installed {
       engine.inputNode.removeTap(onBus: 0)
@@ -185,7 +224,7 @@ import Speech
       listen()
     }
   }
-  private func listen(armed: Bool = false) {
+  private func listen(armed: Bool = false, draft: Bool = false) {
     pause()
     guard enabled, authorized else { return }
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
@@ -197,9 +236,15 @@ import Speech
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
     // Short query bias for the greeting, normal dictation for a follow-up.
-    if !armed { request.taskHint = .search }
+    if draft {
+      dictating = true
+      draftRequest = request
+      request.taskHint = .dictation
+    } else if !armed {
+      request.taskHint = .search
+      request.contextualStrings = wakeHints(focused: focusHey)
+    }
     request.shouldReportPartialResults = true
-    if !armed { request.contextualStrings = wakeHints(focused: focusHey) }
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -224,6 +269,17 @@ import Speech
       // rather than scheduling a separate task for each transcription revision.
       MainActor.assumeIsolated {
         guard let self, self.generation == token, self.enabled else { return }
+        if draft {
+          if let result {
+            let words = result.bestTranscription.formattedString
+            if !words.isEmpty {
+              self.draftText = words
+              self.caption = String(words.suffix(100))
+            }
+          }
+          if error != nil || result?.isFinal == true { self.closeDraft() }
+          return
+        }
         if error != nil {
           self.stop("Speech ended · tap to retry")
         } else if let result {
@@ -248,6 +304,15 @@ import Speech
             acceptsFollowUp: armed && clock.now < deadline, token: token)
         }
       }
+    }
+    if draft {
+      state = "Dictating · tap Finish"
+      timer = Task {
+        try? await Task.sleep(for: .seconds(30))
+        guard !Task.isCancelled, generation == token else { return }
+        finishDraft()
+      }
+      return
     }
     timer = Task {
       try? await clock.sleep(until: deadline)
