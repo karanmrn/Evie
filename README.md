@@ -48,9 +48,15 @@ Self-contained arithmetic such as `What is 47 plus 36?`, proposed answers like `
 
 ## Optional note suggestions
 
-In Settings, enable **Suggest notes for typed questions this session**. For example, type `When does the Aurora migration begin?`. If at least two specific words overlap, a **Related (N)** button replaces Notes. Open it to read up to three dated originals, or choose All notes to search normally. Only the count appears automatically. Suggestions never go to the model automatically. The original chat answer is independent of them.
+In Settings, enable **Suggest notes for typed questions this session**. For example, type `When does the Aurora migration begin?`. If at least two specific words overlap with a note, a **Related (N)** button replaces Notes. Open it to read up to three dated originals, or choose All notes to search normally. Only the count appears automatically. Suggestions never go to the model automatically. The original chat answer is independent of them.
 
 This runs locally on a snapshot of the latest 250 notes, skipping oversized entries and some credential-like patterns (not a guarantee of secrecy). Refresh notes after external edits. It does not run for microphone turns, dictated drafts or screen excerpts. Closing the window, switching models or pressing Stop all turns it off.
+
+### Connect updates across notes
+
+Save `remember Aurora migration depends on [[Atlas auth]]` and later `remember [[Atlas auth]] passed on Friday`. With suggestions enabled, type `What changed for the Aurora migration?` with Notes closed. Open **Related** to see both records. To use them for a new answer, choose **Ask notes** and review them first.
+
+Direct matches keep their slots. Remaining slots can include notes sharing an explicit double-bracket topic with a direct match, one step only. Rarer shared topics come first for selection, with newer records breaking ties. The list displays newest first. Use two or more space-separated words (letters, numbers or hyphens; case insensitive; up to 64 UTF-8 bytes). Only the first eight matching labels per note are considered. Labels are plain text, not files, actions or proof a fact is current. No relationship database is saved.
 
 ## Ask notes
 

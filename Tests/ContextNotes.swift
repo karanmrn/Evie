@@ -35,6 +35,30 @@ import Foundation
           ]
         ).isEmpty, prompt)
     }
+    let anchor = note("Aurora migration blocked by [[Atlas auth]].", 10)
+    let cleared = note("[[ATLAS auth]] passed. See [[Pilot rollout]].")
+    let indirect = note("[[Pilot rollout]] starts tomorrow.")
+    let collision = note("[[Atlas authentication]] postponed.")
+    let privateLink = note("[[Atlas auth]] password: example")
+    let linked = [indirect, collision, privateLink, cleared, anchor]
+    precondition(contextualNotes(question, notes: linked) == [cleared, anchor])
+    precondition(contextualNotes(question, notes: Array(linked.dropLast())).isEmpty)
+    precondition(
+      contextualNotes(question, notes: [cleared, anchor, second, third]) == [second, third, anchor])
+    precondition(
+      contextualNotes(
+        question, notes: [cleared, note("Aurora migration [[Atlas auth]] private: example")]
+      ).isEmpty)
+    precondition(
+      contextualNotes(question, notes: [anchor, note("[[Atlas auth]]", app: "password: example")])
+        == [anchor])
+    let generic = note("Aurora migration [[status]]")
+    precondition(contextualNotes(question, notes: [generic, note("[[status]] done")]) == [generic])
+    let both = note("Aurora migration [[Atlas auth]] [[Team updates]]", 20)
+    let broad = (1...6).map { note("[[Team updates]] item \($0)", $0) }
+    let specific = note("[[Atlas auth]] approved", 12)
+    precondition(
+      contextualNotes(question, notes: broad + [specific, both]) == [broad[0], specific, both])
     let unrelated = [
       note("Aurora is bright."), note("Database migration."), note("Auroral migrations."),
       note("Nothing relevant", app: "Aurora migration"),

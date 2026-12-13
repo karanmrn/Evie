@@ -365,6 +365,18 @@ private let contextSensitive = try! NSRegularExpression(
     """#,
   options: .caseInsensitive)
 
+// Explicit multi-word topic links, not inferred relationships or filesystem paths.
+private func sharedTopics(_ text: String) -> Set<String> {
+  guard text.contains("[[") else { return [] }
+  let pattern = #/\[\[([\p{L}\p{N}-]+(?: [\p{L}\p{N}-]+)+)\]\]/#
+  return Set(
+    text.matches(of: pattern).prefix(8).compactMap { match in
+      let label = match.1
+      guard label.utf8.count <= 64 else { return nil }
+      return label.lowercased()
+    })
+}
+
 /// For opt-in typed questions only; the caller must verify input provenance. This heuristic
 /// favors missed matches over incidental recall. Supply newest-first notes (as Vault.load does)
 /// to consider the newest 250; results are newest-first within the supplied prefix even if unsorted.
@@ -387,20 +399,45 @@ func contextualNotes(_ question: String, notes: [Note]) -> [Note] {
     })
   guard keys.count >= 2 else { return [] }
 
+  func eligible(_ note: Note) -> Bool {
+    if let app = note.app, !fits(app, limit: 256) || matches(contextSensitive, app) { return false }
+    return !matches(contextSensitive, note.text)
+  }
+
+  let window = notes.prefix(250).sorted(by: { $0.date > $1.date })
   var result: [Note] = []
-  for note in notes.prefix(250).sorted(by: { $0.date > $1.date }) {
+  for note in window {
     if Task.isCancelled { return [] }
     // Screen the full returned note, never just a prefix that could hide sensitive material.
     guard fits(note.text, limit: 2_048) else { continue }
     let words = Set(recallWords(note.text))
-    guard keys.intersection(words).count >= 2, !matches(contextSensitive, note.text) else {
-      continue
-    }
-    if let app = note.app, !fits(app, limit: 256) || matches(contextSensitive, app) { continue }
+    guard keys.intersection(words).count >= 2, eligible(note) else { continue }
     result.append(note)
-    if result.count == 3 { break }
+    if result.count == 3 { return result }
   }
-  return result
+
+  // Freeze the frontier: linked records cannot introduce additional topics.
+  let topics = Set(result.flatMap { sharedTopics($0.text) })
+  guard !topics.isEmpty else { return result }
+  var frequency: [String: Int] = [:]
+  var candidates: [(note: Note, links: Set<String>)] = []
+  var seen = Set(result.map(\.id))
+  for note in window {
+    if Task.isCancelled { return [] }
+    guard fits(note.text, limit: 2_048), seen.insert(note.id).inserted else { continue }
+    let links = topics.intersection(sharedTopics(note.text))
+    guard !links.isEmpty, eligible(note) else { continue }
+    for link in links { frequency[link, default: 0] += 1 }
+    candidates.append((note, links))
+  }
+
+  // Prefer the most specific shared topic, not the largest number of links.
+  // Stable sorting retains recency for ties. Direct matches always keep their slots.
+  let ranked = candidates.map { candidate in
+    (candidate.note, candidate.links.compactMap { frequency[$0] }.min() ?? Int.max)
+  }.sorted { $0.1 < $1.1 }
+  result.append(contentsOf: ranked.prefix(3 - result.count).map { $0.0 })
+  return result.sorted { $0.date > $1.date }
 }
 
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
