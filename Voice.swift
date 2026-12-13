@@ -237,6 +237,8 @@ enum VoiceTrial: String, CaseIterable {
   private var activity = SpeechActivity(trailingSilence: .milliseconds(260))
   private var activeEnergy = false
   private var silence = TurnSilence()
+  // nil until a measured endpoint; any renewed energy invalidates it immediately.
+  private var quietAfterEndpoint: Duration?
   private var optionalFollowUp = false
   @Published var followUp = false
 
@@ -346,6 +348,15 @@ enum VoiceTrial: String, CaseIterable {
   }
 
   #if DRAFT_REPLAY
+    // Synthetic turn tests bypass recognition, listening and playback entirely.
+    var replayDecision: ((String?) -> Void)?
+    func replayPartial(_ candidates: [String]) {
+      let match = wakeCommand(candidates, previousGreeting: previousGreeting)
+      previousGreeting = match == ""
+      updateTurn(
+        candidates.first ?? "", match: match, final: false,
+        acceptsFollowUp: false, token: generation)
+    }
     private(set) var replayRequest: SFSpeechAudioBufferRecognitionRequest?
     var replayOutput: SpeechBufferCallback?
     func beginReplay(
@@ -441,6 +452,7 @@ enum VoiceTrial: String, CaseIterable {
     receiveNext = nil
     activeEnergy = false
     silence = TurnSilence()
+    quietAfterEndpoint = nil
     activity = SpeechActivity(trailingSilence: .milliseconds(260))
     synthesisEnded = false
     waveform.update(0)
@@ -659,14 +671,21 @@ enum VoiceTrial: String, CaseIterable {
       finishTurn(command, token: token)
     } else {
       // A pending turn owns rollover until it settles, even if the session timer fires.
+      // Require fresh quiet after this revision, not just a prior gap in the stream.
+      if quietAfterEndpoint != nil { quietAfterEndpoint = .zero }
+      let directGreeting = command == "" && !followUpInProgress && address(phrase) == ""
       turn = Task {
         let quietMillis = endOfSpeechPauseMilliseconds(for: command)
-        if self.followUpInProgress, let command, !command.isEmpty,
-          self.wakeCheck == nil, self.extraEndOfSpeechPause == 0
-        {
+        let armedQuestion = self.followUpInProgress && command?.isEmpty == false
+        if directGreeting || armedQuestion, self.wakeCheck == nil, self.extraEndOfSpeechPause == 0 {
           try? await Task.sleep(for: .milliseconds(525))
           guard !Task.isCancelled, generation == token else { return }
-          if !activeEnergy && silence.ready(command) {
+          // The 260 ms endpoint plus another 240 ms gives at least 500 ms of quiet.
+          let ready =
+            directGreeting
+            ? (quietAfterEndpoint ?? .zero) >= .milliseconds(240)
+            : silence.ready(command ?? "")
+          if !activeEnergy && ready {
             finishTurn(command, token: token)
             return
           }
@@ -676,7 +695,7 @@ enum VoiceTrial: String, CaseIterable {
         }
         // Energy may delay an addressed turn, never create or suppress one.
         // Bound the delay for fans, music, or a missing audio callback.
-        if let command, !command.isEmpty {
+        if command != nil {
           for _ in 0..<4 {
             guard !Task.isCancelled, generation == token else { return }
             if !activeEnergy { break }
@@ -695,6 +714,12 @@ enum VoiceTrial: String, CaseIterable {
   }
 
   private func finishTurn(_ command: String?, token: Int) {
+    #if DRAFT_REPLAY
+      if let replayDecision, generation == token {
+        replayDecision(command)
+        return
+      }
+    #endif
     guard generation == token, enabled else { return }
     if wakeCheck != nil {
       if command != nil && shouldAcknowledge() { speak("I'm here.") } else { listen() }
@@ -845,14 +870,25 @@ enum VoiceTrial: String, CaseIterable {
         let monitoring = self.installed
       #endif
       if monitoring, duration.isFinite, duration > 0 {
-        let event = self.activity.observe(rms: rms, for: .seconds(duration))
-        self.silence.observe(rms: rms, duration: .seconds(duration), event: event)
-        if let event {
-          self.activeEnergy = event == .speechStarted
-          if event == .endpoint { self.activity.reset() }
-        }
+        self.observeInput(rms: rms, duration: .seconds(duration))
       }
       self.waveform.update(value)
+    }
+  }
+
+  func observeInput(rms: Double, duration: Duration) {
+    let event = activity.observe(rms: rms, for: duration)
+    silence.observe(rms: rms, duration: duration, event: event)
+    if !(0...0.002).contains(rms) || event == .speechStarted {
+      quietAfterEndpoint = nil
+    } else if event == .endpoint {
+      quietAfterEndpoint = .zero
+    } else {
+      quietAfterEndpoint? += duration
+    }
+    if let event {
+      activeEnergy = event == .speechStarted
+      if event == .endpoint { activity.reset() }
     }
   }
 
