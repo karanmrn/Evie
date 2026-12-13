@@ -6,6 +6,7 @@ build:
 	xcrun swiftc -O -target arm64-apple-macos26.0 Core.swift LocalCalculation.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift RibbonGeometry.swift Panel.swift Evie.swift -o $(APP)/Contents/MacOS/Evie
 	codesign --force --sign - $(APP)
 test:
+	python3 -B -m unittest discover -s Tests -p test_compare_matrix.py
 	mkdir -p .build
 	swiftc Core.swift ModelState.swift Tests/main.swift -o .build/tests
 	.build/tests

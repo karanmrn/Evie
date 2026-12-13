@@ -14,6 +14,12 @@ Replace the model key and output filename for other models. Scorer rejects incom
 
 The default bypasses Evie’s calculator so scores still describe the provider. Add `--routed` to measure the app including deterministic answers (reported separately as “Evie + model”). Do not compare those scores as if they were raw model outputs.
 
+## Regression checks and voice timings
+
+Compare two matching suites with `python3 -B Tests/compare_matrix.py baseline.jsonl candidate.jsonl`. Use the same provider and settings to measure a code change, or different providers for a head-to-head comparison. Do not mix provider-only and routed files. The comparator requires route-aware results. It exits 2 for invalid input, 1 for regressions, 0 otherwise. By default any previously correct trial that fails or previously stable task that varies triggers review, even if overall accuracy improves. Variation is a reason to investigate, not proof of a code bug. Use `--help` for thresholds, including optional first and total text p50/p95 limits. Local CI runs the comparator fixtures only, never provider requests.
+
+`bash Tests/voice-latency.sh` generates one synthetic question with Samantha, feeds on-device English recognition at real-time speed in the armed state, and renders the response silently. The default backend is a fixture. To measure a trusted running local server instead, append `--lm-studio google/gemma-4-e4b`. Output times are cumulative milliseconds from the final clip frame (including any trailing silence) to the recognition decision, first visible text and first synthesized buffer. This does not test the wake word, physical microphone, actual speaker latency or room noise. Each invocation launches a fresh process; it does not measure a warmed conversation.
+
 ## Extended run (336 additional turns)
 
 Append `--extended` to the runner invocation for 28 prompts × three rounds per model. Use the same scorer. The additional tasks have constrained outputs. Spaces around commas in the sorting task are immaterial (we corrected this after inspecting failures: strict byte matching scored the two Qwens 80 and 77). Invalid JSONL, missing task-round pairs, duplicate trials and mixed model names are errors.
