@@ -325,6 +325,83 @@ func relatedNotes(
   guard !Task.isCancelled else { return [] }
   return scores.sorted { $0.1 < $1.1 }.prefix(5).map(\.0)
 }
+private let contextQuestion = try! NSRegularExpression(
+  pattern:
+    #"^(?:who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|can|could|will|would|should|has|have|had)(?:['’](?:s|re|d|ll|ve)|n['’]t)?[ \t]+[\p{Latin}\p{M}0-9 \t,'’–—()/-]+\?$"#,
+  options: .caseInsensitive)
+
+private let contextGenericWords = Set(
+  recallWords(
+    """
+    about above across after again against already also always among another around asked away back
+    been before below being both came come comes coming could current details discuss discussed done
+    down during each else enough even ever every everything find first follow from further general
+    going gone good happened have having help here into just keep kind know last later latest like
+    list long look looking made make many maybe mean meeting meetings mentioned might mine more most
+    much must need needs next note notes nothing number often once only onto open other others ours
+    outside over past people plan plans please point previous project projects put quick rather really
+    recall recent recently related remember report right said same second seem several shall should
+    since some something sometimes stand start status step steps still stuff such summary take talk
+    tell than that their them then there these they thing things think this those through time times
+    today together tomorrow took under until update updates upon used using very want week weeks well
+    went were what when where whether which while whom whose will wish with within without work would
+    year yesterday your yours answer decide decided decision decisions question review change changes
+    """))
+
+// Deliberately overblock common credential labels and shapes. This is not a secret detector.
+private let contextSensitive = try! NSRegularExpression(
+  pattern: #"""
+    (?x)
+    (?<![\p{L}\p{N}])(?:pass(?:word|code|phrase)s?|passwd|pwd|credentials?|secrets?|private|confidential|
+      tokens?|bearer|(?:api|access|ssh|encryption)[\s_.-]*keys?|(?:recovery|backup|verification|auth)[\s_.-]*codes?|
+      seed[\s_.-]*phrases?|session[\s_.-]*cookies?|connection[\s_.-]*strings?|credit[\s_.-]*cards?|
+      social[\s_.-]*security|do\s+not\s+share|(?:otp|totp|2fa|mfa|ssn|cvv))(?![\p{L}\p{N}])
+    | \bpin\s*[:=]
+    | ://[^\s/@]+:[^\s/@]+@
+    | \b(?:sk|rk|gh[pousr]|github_pat|xox[baprs]|akia|asia)[_-]?[a-z0-9_-]{10,}\b
+    | \beyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]*
+    | \b(?:[0-9][\x20-]?){12,18}[0-9]\b
+    | \b[a-z0-9_+/=-]{20,}\b
+    """#,
+  options: .caseInsensitive)
+
+/// For opt-in typed questions only; the caller must verify input provenance. This heuristic
+/// favors missed matches over incidental recall. Supply newest-first notes (as Vault.load does)
+/// to consider the newest 250; results are newest-first within the supplied prefix even if unsorted.
+func contextualNotes(_ question: String, notes: [Note]) -> [Note] {
+  func matches(_ pattern: NSRegularExpression, _ text: String) -> Bool {
+    pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+  }
+
+  func fits(_ text: String, limit: Int) -> Bool {
+    text.utf8.prefix(limit + 1).count <= limit
+  }
+
+  guard fits(question, limit: 512) else { return [] }
+  let prompt = question.trimmingCharacters(in: .whitespaces)
+  guard matches(contextQuestion, prompt), prompt.last == "?", !matches(contextSensitive, prompt)
+  else { return [] }
+  let keys = Set(
+    recallWords(prompt).dropFirst().filter {
+      $0.count >= 4 && $0.allSatisfy(\.isLetter) && !contextGenericWords.contains($0)
+    })
+  guard keys.count >= 2 else { return [] }
+
+  var result: [Note] = []
+  for note in notes.prefix(250).sorted(by: { $0.date > $1.date }) {
+    // Screen the full returned note, never just a prefix that could hide sensitive material.
+    guard fits(note.text, limit: 2_048) else { continue }
+    let words = Set(recallWords(note.text))
+    guard keys.intersection(words).count >= 2, !matches(contextSensitive, note.text) else {
+      continue
+    }
+    if let app = note.app, !fits(app, limit: 256) || matches(contextSensitive, app) { continue }
+    result.append(note)
+    if result.count == 3 { break }
+  }
+  return result
+}
+
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
   notes.first { $0.app == app && now.timeIntervalSince($0.date) >= 90 * 86400 }
 }
