@@ -140,6 +140,66 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     precondition(!quick.beginQuick())
     quick.halt()
     precondition(quick.quickQuestion == nil)
+    let visual = fresh()
+    visual.input = "private unsent text"
+    visual.audible = true
+    visual.voice.enabled = true
+    visual.openVisual()
+    precondition(visual.visual != nil && !visual.audible && !visual.voice.enabled)
+    precondition(!visual.beginQuick())
+    visual.submit("must not send")
+    precondition(visual.job == nil && visual.input == "private unsent text")
+    let pixels = Data([1, 2, 3])
+    var sent = 0
+    let session = VisualInquiry(
+      model: "synthetic", capture: { pixels },
+      ask: { question, image, model, publish in
+        precondition(question == "Which shape?" && image == pixels && model == "synthetic")
+        sent += 1
+        publish("partial")
+        return "circle"
+      })
+    visual.visual = session
+    session.question = "Which shape?"
+    session.send()
+    precondition(sent == 0 && session.task == nil)
+    session.select()
+    await session.task?.value
+    precondition(sent == 0 && session.png == pixels)
+    session.send()
+    session.send()
+    await session.task?.value
+    precondition(sent == 1 && session.answer == "circle" && session.png == nil)
+    session.send()
+    precondition(session.task == nil && sent == 1)
+    precondition(visual.turns.isEmpty && visual.input == "private unsent text")
+    visual.interruptVoice(.systemSleep)
+    precondition(visual.visual == nil && session.answer.isEmpty && session.question.isEmpty)
+    let late = VisualInquiry(
+      model: "test", capture: { pixels },
+      ask: { _, _, _, partial in
+        try? await Task.sleep(for: .milliseconds(100))
+        partial("late")
+        return "late"
+      })
+    visual.visual = late
+    late.select()
+    await late.task?.value
+    late.question = "Late?"
+    late.send()
+    let sending = late.task!
+    await Task.yield()
+    visual.halt()
+    await sending.value
+    precondition(
+      sending.isCancelled && late.answer.isEmpty && late.png == nil && visual.visual == nil)
+    let capturing = VisualInquiry(model: "test", capture: { pixels })
+    visual.visual = capturing
+    capturing.select()
+    let pendingCapture = capturing.task!
+    visual.choose("other")
+    await pendingCapture.value
+    precondition(capturing.png == nil && capturing.task == nil && visual.visual == nil)
     var prompts: [String] = []
     let chat = Companion(
       vault: Vault(root: root), defaults: defaults,

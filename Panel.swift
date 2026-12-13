@@ -354,6 +354,15 @@ struct QuickChat: View {
         Text(c.savingChat ? "Saved · " + model : model)
           .lineLimit(1).font(.caption).foregroundStyle(.secondary).help(c.backend)
         Spacer()
+        if c.studioChat {
+          Button {
+            expand()
+            c.openVisual()
+          } label: {
+            Image(systemName: "photo").frame(width: 28, height: 28)
+          }.disabled(c.job != nil).help("Choose and review an image region").accessibilityLabel(
+            "Ask about a region")
+        }
         Button(action: expand) {
           Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 28)
         }.help("Open in Evie").accessibilityLabel("Open in Evie")
@@ -801,6 +810,15 @@ struct Panel: View {
               "Select a screen region to read"
             )
             .disabled(hasDraft || voiceBusy)
+            if c.studioChat {
+              Button {
+                c.openVisual()
+              } label: {
+                Image(systemName: "photo").font(.title3).frame(width: 28, height: 32)
+              }.buttonStyle(.plain).accessibilityLabel("Ask about a region").help(
+                "Review and send a selected image to LM Studio"
+              ).disabled(voiceBusy || c.review)
+            }
             TextField("Message Evie…", text: $c.input).focused($typing).textFieldStyle(.plain).font(
               .system(size: 15)
             ).onSubmit { c.submit(c.input) }
@@ -892,10 +910,13 @@ struct Panel: View {
       }
       .sheet(isPresented: $calibrating) {
         CalibrationSheet(voice: voice, revision: c.inputRevision)
+      }.sheet(item: $c.visual) { session in
+        VisualSheet(session: session) { c.visual = nil }
       }.sheet(item: $c.inquiry) { session in
         InquirySheet(session: session) { c.inquiry = nil }
       }.onDisappear {
         calibrating = false
+        c.visual = nil
         if c.studioChat && (c.savingChat || !c.turns.isEmpty || !c.currentQuestion.isEmpty) {
           c.newChat()
         }

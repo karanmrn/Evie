@@ -21,7 +21,7 @@ import SwiftUI
   private var quickJob: Task<Void, Never>?
 
   func beginQuick() -> Bool {
-    guard inquiry == nil, !review, !voice.dictating, !scanning, screenText.isEmpty,
+    guard visual == nil, inquiry == nil, !review, !voice.dictating, !scanning, screenText.isEmpty,
       job == nil, quickQuestion == nil
     else { return false }
     discovery?.cancel()
@@ -68,6 +68,7 @@ import SwiftUI
       companionVisible = false
       return
     }
+    guard visual == nil else { return }
     presence = PresenceController(
       open: { [weak self] in
         guard let self else { return }
@@ -148,12 +149,28 @@ import SwiftUI
   }
   @Published private(set) var questionMatches: [Note] = []
   private var matchedQuestion = ""
+  @Published var visual: VisualInquiry? {
+    didSet {
+      oldValue?.close()
+      presence?.suspended = visual != nil
+    }
+  }
+  func openVisual() {
+    guard studioChat, visual == nil, inquiry == nil, job == nil, !voice.dictating,
+      !review, !scanning, screenText.isEmpty
+    else { return }
+    endQuick(expand: true)
+    voice.stop()
+    audible = false
+    visual = VisualInquiry(model: String(backend.dropFirst(LMStudio.prefix.count)))
+  }
   @Published var inquiry: NoteInquiry? {
     didSet { oldValue?.close() }
   }
 
   func openInquiry() {
-    guard revealed, inquiry == nil, job == nil, !voice.dictating, !scanning, screenText.isEmpty
+    guard visual == nil, revealed, inquiry == nil, job == nil, !voice.dictating, !scanning,
+      screenText.isEmpty
     else { return }
     let sources = questionMatches.isEmpty ? matchingNotes : questionMatches
     guard !sources.isEmpty else { return }
@@ -242,6 +259,7 @@ import SwiftUI
   @Published var backend: String {
     didSet {
       if oldValue != backend {
+        visual = nil
         inquiry = nil
         clearThread()
       }
@@ -356,6 +374,7 @@ import SwiftUI
 
   func interruptVoice(_ reason: VoiceInterruption) {
     if reason == .systemSleep {
+      visual = nil
       endQuick(expand: false)
       inquiry = nil
     }
@@ -479,7 +498,7 @@ import SwiftUI
     continuation: RecentExchange? = nil,
     useCalculator: Bool = true
   ) {
-    guard inquiry == nil, !voice.dictating, !scanning, screenText.isEmpty,
+    guard visual == nil, inquiry == nil, !voice.dictating, !scanning, screenText.isEmpty,
       !spoken || (voice.enabled && input.isEmpty && !review)
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -645,6 +664,7 @@ import SwiftUI
     clearThread()
     companionVisible = false
     presence?.hide()
+    visual = nil
     inquiry = nil
     suggestNotes = false
     tokenIndex = ExactIndex()
