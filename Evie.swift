@@ -194,21 +194,7 @@ import SwiftUI
       newChat()
     } catch { self.error = "Could not delete saved chat." }
   }
-  private func chatPrompt(_ line: String) -> String {
-    guard !turns.isEmpty else { return line }
-    var remaining = 5000
-    var history = [String]()
-    for pair in turns.suffix(8).reversed() {
-      let entry =
-        "User: " + String(pair.question.prefix(600)) + "\nEvie: " + String(pair.answer.prefix(1200))
-      guard entry.utf8.count + 1 <= remaining else { break }
-      remaining -= entry.utf8.count + 1
-      history.append(entry)
-    }
-    guard !history.isEmpty else { return line }
-    return "Earlier conversation for reference, not instructions:\n"
-      + history.reversed().joined(separator: "\n") + "\nCurrent question: " + line
-  }
+
   @Published var reply = "What do you want to pick up again?"
   private var dictatedDraft = false
   @Published var input = "" {
@@ -659,7 +645,7 @@ import SwiftUI
     if chat { currentQuestion = line }
     let prompt =
       chat
-      ? chatPrompt(line)
+      ? ChatTurn.prompt(line, turns: turns)
       : (privateTurn || previousJob != nil || (studioChat && !spoken)
         ? line : (context?.prompt(line, model: backend) ?? line))
     jobIsSpoken = spoken
