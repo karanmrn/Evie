@@ -336,6 +336,32 @@ struct CalibrationSheet: View {
   }
 }
 
+private struct FactReview: View {
+  @ObservedObject var c: Companion
+  let proposal: FactProposal
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Label("Local memory · Not sent to a model", systemImage: "lock.fill")
+        .font(.caption).foregroundStyle(peach)
+      Text(proposal.previous == nil ? "Remember this?" : "Update this fact?")
+        .font(.system(size: 22, weight: .medium, design: .serif))
+      ScrollView {
+        VStack(alignment: .leading, spacing: 6) {
+          if let previous = proposal.previous {
+            Text("Current: " + previous.text).foregroundStyle(.secondary)
+          }
+          Text(proposal.key + " = " + proposal.value).fontWeight(.medium)
+        }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+      }
+      HStack {
+        Button("Save on Mac") { c.finishFact(proposal, save: true) }.buttonStyle(.borderedProminent)
+        Button("Discard") { c.finishFact(proposal, save: false) }.buttonStyle(.bordered)
+      }
+    }.padding(14).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+  }
+}
+
 struct QuickChat: View {
   @ObservedObject var c: Companion
   let expand: () -> Void
@@ -373,7 +399,9 @@ struct QuickChat: View {
         }.keyboardShortcut(.cancelAction).help("Close and stop this reply").accessibilityLabel(
           "Close quick chat")
       }
-      if let offer = c.offeredCheckpoint, question.isEmpty {
+      if let proposal = c.factProposal, !question.isEmpty {
+        FactReview(c: c, proposal: proposal).frame(height: 188)
+      } else if let offer = c.offeredCheckpoint, question.isEmpty {
         VStack(alignment: .leading, spacing: 10) {
           Label(
             "Saved checkpoint · " + offer.date.formatted(date: .abbreviated, time: .shortened),
@@ -816,7 +844,9 @@ struct Panel: View {
               .foregroundStyle(peach)
           }
           ZStack {
-            if let check = voice.wakeCheck {
+            if let proposal = c.factProposal, c.quickQuestion == nil, !c.revealed {
+              FactReview(c: c, proposal: proposal)
+            } else if let check = voice.wakeCheck {
               VStack(alignment: .leading, spacing: 8) {
                 microphoneRow
                 Text(check).font(.callout).foregroundStyle(peach).lineLimit(4).help(check)

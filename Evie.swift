@@ -104,6 +104,7 @@ import SwiftUI
     if offeredCheckpoint != nil && (!canOffer || currentApp != frontmost()) {
       clearOffer()
     }
+    factProposal = nil
     quickQuestion = ""
     return true
   }
@@ -124,6 +125,7 @@ import SwiftUI
   func endQuick(expand: Bool) {
     guard quickQuestion != nil else { return }
     clearOffer()
+    if !expand { factProposal = nil }
     quickQuestion = nil
     presence?.closeQuick()
     if !expand, let quickJob, quickJob == job {
@@ -182,6 +184,7 @@ import SwiftUI
     } catch { self.error = "Could not open saved chat. Check file permissions." }
   }
   private func clearThread() {
+    factProposal = nil
     turns = []
     currentQuestion = ""
     typedExchange = nil
@@ -201,13 +204,43 @@ import SwiftUI
     } catch { self.error = "Could not delete saved chat." }
   }
 
-  @Published var reply = "What do you want to pick up again?"
+  @Published private(set) var factProposal: FactProposal?
+  func finishFact(_ proposal: FactProposal, save: Bool) {
+    guard let pending = factProposal, pending.id == proposal.id else { return }
+    factProposal = nil
+    guard save else {
+      reply = "No changes saved."
+      return
+    }
+    do {
+      let fresh = try vault.load()
+      guard FactProposal.current(pending.key, in: fresh) == pending.previous else {
+        reply = "That fact changed. Review the latest value before trying again."
+        return
+      }
+      reply = try FactCommand.set(pending.key, pending.value).run(in: vault, notes: fresh)
+      refresh()
+    } catch {
+      reply = "Could not save the update. Check your local notes."
+    }
+  }
+  @Published var reply = "What do you want to pick up again?" {
+    didSet { factProposal = nil }
+  }
   private var dictatedDraft = false
+  private var spokenFactDraft = false
   @Published var input = "" {
-    didSet { if input.isEmpty { dictatedDraft = false } }
+    didSet {
+      if input.isEmpty {
+        dictatedDraft = false
+        spokenFactDraft = false
+      }
+    }
   }
   @Published var topic = ""
-  @Published var revealed = false
+  @Published var revealed = false {
+    didSet { if revealed { factProposal = nil } }
+  }
   @Published var suggestNotes = false {
     didSet { if !suggestNotes { clearMatches() } }
   }
@@ -216,7 +249,10 @@ import SwiftUI
   @Published var visual: VisualInquiry? {
     didSet {
       oldValue?.close()
-      if visual != nil { clearOffer() }
+      if visual != nil {
+        clearOffer()
+        factProposal = nil
+      }
       presence?.suspended = visual != nil
     }
   }
@@ -460,6 +496,7 @@ import SwiftUI
 
   func interruptVoice(_ reason: VoiceInterruption) {
     if reason == .systemSleep {
+      factProposal = nil
       clearOffer()
       visual = nil
       endQuick(expand: false)
@@ -595,9 +632,11 @@ import SwiftUI
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
     clearOffer()
+    factProposal = nil
     currentQuestion = ""
     // Capture provenance before clearing input resets dictatedDraft. A reviewed
     // draft may still use commands and playback, but not the typed conversation.
+    let reviewingSpeech = spokenFactDraft
     let privateTurn = isolated || dictatedDraft
     let eligibleForMatches = !spoken && !privateTurn
     clearMatches()
@@ -624,6 +663,13 @@ import SwiftUI
       error = ""
       reply = text
     }
+    let phrase = FactPhrase(line)
+    if reviewingSpeech {
+      guard eligibleForMatches, case .propose = phrase, FactCommand(line) == nil else {
+        localStatus("Not saved or sent. Type a new memory update.")
+        return
+      }
+    }
     if eligibleForMatches && line.lowercased() == "evie help" {
       localStatus(
         """
@@ -632,6 +678,8 @@ import SwiftUI
         fact Atlas / owner
         fact history Atlas / owner
         facts about Atlas
+        Atlas’s priority is voice recognition. (Review before saving)
+        Who owns Atlas?
 
         Typed replies · style brief, style detailed, style natural
         Speech · voices, voice <name>, voice default
@@ -682,7 +730,9 @@ import SwiftUI
       reply = Checkpoint.resume(String(line.dropFirst(6)), notes: notes)
       return
     }
-    if !isolated && (lower.hasPrefix("remember ") || lower.hasPrefix("checkpoint ")) {
+    if !isolated && !reviewingSpeech
+      && (lower.hasPrefix("remember ") || lower.hasPrefix("checkpoint "))
+    {
       if spoken {
         input = line
         review = true
@@ -710,6 +760,38 @@ import SwiftUI
       topic = line
       revealed = !spoken
       reply = matchingNotes.isEmpty ? "No exact match." : "Saved notes · newest first"
+      return
+    }
+    if let phrase {
+      if spoken, !isolated, case .propose = phrase {
+        voice.stop()
+        input = line
+        spokenFactDraft = true
+        localStatus("Check the transcript. Press Send to review the update before saving.")
+        return
+      }
+      guard eligibleForMatches else {
+        localStatus("Type a memory question or update directly to review it privately.")
+        return
+      }
+      do {
+        let fresh = try vault.load()
+        switch phrase {
+        case .invalid:
+          localStatus("Use a short statement such as “Atlas’s owner is Ada.”")
+        case .lookup(let key):
+          localStatus(try FactCommand.read(key, history: false).run(in: vault, notes: fresh))
+        case .propose(let key, let value):
+          voice.stop()
+          let current = FactProposal.current(key, in: fresh)
+          guard current?.text != key + " = " + value else {
+            localStatus("That value is already saved.")
+            return
+          }
+          localStatus("No changes saved.")
+          factProposal = FactProposal(key: key, value: value, previous: current)
+        }
+      } catch { localStatus("Could not access local facts.") }
       return
     }
     if eligibleForMatches { suggest(line) }

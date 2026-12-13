@@ -38,6 +38,14 @@ Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the 
 
 Type `evie help` in either composer for a local command guide.
 
+## Review a memory change
+
+In either composer, try **Ada owns Atlas.**, **Atlas’s priority is reliability.**, **Change Atlas’s status to ready** or **Let's focus on voice recognition for Evie.** Evie shows a local review card with the proposed value and any current value. Use **Save on Mac** to append a revision or **Discard**. Sending something else cancels the proposal. If the saved value changes before confirmation, start over. Expanding quick chat preserves the card; dismissing it cancels.
+
+A recognized spoken update stops listening and puts the transcript in the composer. Check the text and press Send to open the review; this does **not** save the fact. Regular Dictate drafts cannot update facts. Type **Who owns Atlas?** or **What's Atlas’s priority?** for local lookup. No spoken readback.
+
+These are narrow, English phrase patterns, not general understanding. Use an explicit subject and one field: owner, status, deadline or priority. These patterns are reserved for local memory, even for a missing fact. Other wording can go to the selected model as ordinary chat. Use the explicit commands below for sensitive updates. Plaintext notes are not a secrets vault.
+
 ## Typed local facts
 
 - `set fact Project / owner = Ada` saves a dated revision. Use `set fact Ada / project = Project` for the reverse relationship; links are explicit, not inferred.

@@ -66,6 +66,56 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
       precondition(!c.reply.contains("alpha") && !c.reply.contains("Lin"))
       c.submit("facts about Project", isolated: true)
       precondition(!c.reply.contains("beta") && c.job == nil)
+      c.submit("Ada owns Atlas.")
+      let create = c.factProposal!
+      precondition(create.previous == nil && c.job == nil)
+      c.finishFact(create, save: false)
+      c.submit("Who owns Atlas?")
+      precondition(!c.reply.contains("Ada"))
+      c.submit("Atlas’s owner is Grace.")
+      let firstOwner = c.factProposal!
+      c.finishFact(create, save: true)
+      precondition(c.factProposal?.id == firstOwner.id)
+      c.finishFact(firstOwner, save: true)
+      c.finishFact(firstOwner, save: true)
+      c.submit("Who owns Atlas?")
+      precondition(c.reply.contains("Grace"))
+      c.submit("Change Atlas's owner to Ada")
+      let stale = c.factProposal!
+      precondition(stale.previous?.text == "Atlas / owner = Grace")
+      _ = try vault.save("Atlas / owner = Lee", app: nil, factRevision: 200)
+      c.finishFact(stale, save: true)
+      c.submit("Who owns Atlas?")
+      precondition(c.reply.contains("Lee"))
+      c.submit("Let's focus on voice recognition for Evie.")
+      let priority = c.factProposal!
+      c.finishFact(priority, save: true)
+      c.submit("What’s Evie’s priority?")
+      precondition(c.reply.contains("voice recognition"))
+      c.acceptDraft("Evie's priority is speed.")
+      c.submit(c.input)
+      precondition(c.factProposal == nil && c.job == nil)
+      c.voice.enabled = true
+      c.submit("Who owns Atlas?", spoken: true)
+      precondition(!c.reply.contains("Lee") && c.job == nil)
+      c.submit("Evie's priority is a better microphone.", spoken: true)
+      precondition(c.factProposal == nil && !c.voice.enabled && !c.input.isEmpty)
+      precondition(!c.reply.contains("voice recognition"))
+      c.submit(c.input)
+      precondition(c.factProposal?.value == "a better microphone")
+      c.finishFact(c.factProposal!, save: false)
+      c.voice.enabled = true
+      c.submit("Evie's priority is speed.", spoken: true)
+      c.input = "set fact Evie / priority = bypass"
+      c.submit(c.input)
+      precondition(c.job == nil && c.factProposal == nil && c.reply.contains("Not saved"))
+      c.submit("Evie's priority is speed.")
+      let abandoned = c.factProposal!
+      c.interruptVoice(.systemSleep)
+      c.finishFact(abandoned, save: true)
+      c.submit("What's Evie's priority?")
+      precondition(c.reply.contains("voice recognition"))
+      precondition(c.turns.isEmpty && c.job == nil)
       print("Local facts passed")
       return
     }
