@@ -7,8 +7,11 @@ private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
 // Layered contours give the voice a recognizable shape even without motion.
 private struct Ribbon: View {
   let active: Bool
+  let level: Double
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   var body: some View {
     Canvas { context, size in
+      let pulse = reduceMotion ? 0 : level
       let width = size.width
       let mid = size.height / 2
       let tint = Gradient(colors: [.clear, .purple, .pink, peach, .orange, .clear])
@@ -18,8 +21,8 @@ private struct Ribbon: View {
         for j in 0...160 {
           let u = Double(j) / 160
           let envelope = pow(sin(u * .pi), 2)
-          let wave = sin(u * 9 + t * 3.5) + 0.45 * cos(u * 16 - t * 2)
-          let y = mid + envelope * (wave * (active ? 32 : 24) + (t - 0.5) * 26)
+          let wave = sin(u * 9 + t * 3.5 + pulse * 1.6) + 0.45 * cos(u * 16 - t * 2)
+          let y = mid + envelope * (wave * (active ? 18 + 16 * pulse : 24) + (t - 0.5) * 26)
           let pt = CGPoint(x: u * width, y: y)
           if j == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
         }
@@ -72,9 +75,12 @@ struct Panel: View {
               ? "Apple Intelligence is ready."
               : "Apple Intelligence unavailable. Enable it in System Settings or use Ollama.")
         }
-        Button("Find Ollama models") { c.discover() }
+        HStack {
+          Button("Find LM Studio models") { c.discover(studio: true) }
+          Button("Find Ollama models") { c.discover() }
+        }
         Text(
-          "Only use an Ollama server you trust at 127.0.0.1:11434. It receives your prompts. Changing models stops active tasks."
+          "Start LM Studio on port 1234 or Ollama on 11434. Only use trusted local servers. Switching stops active tasks."
         ).font(.caption).foregroundStyle(.secondary)
         Divider()
         HStack {
@@ -90,7 +96,7 @@ struct Panel: View {
           Image(systemName: "hare")
           Button("Preview") { voice.speak("Hi, I'm Evie. How does this pace sound to you?") }
         }
-        Toggle("Speak answers aloud", isOn: $c.audible)
+        Toggle("Speak answers aloud", isOn: Binding(get: { c.audible }, set: c.setSpeech))
         Toggle(
           "App reminders · use active app ID",
           isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
@@ -104,13 +110,14 @@ struct Panel: View {
       } else {
         HStack {
           Button {
-            if voice.enabled { voice.stop() } else { voice.start() }
+            if voice.enabled { voice.stop() } else { c.startTalking() }
           } label: {
             Label(
-              voice.enabled ? "Mute" : "Enable mic",
+              voice.enabled ? "Mute" : "Talk to Evie",
               systemImage: voice.enabled ? "mic.slash" : "mic")
           }.disabled(c.scanning || !c.screenText.isEmpty)
-          Toggle("Speak", isOn: $c.audible).toggleStyle(.switch).controlSize(.small)
+          Toggle("Speak", isOn: Binding(get: { c.audible }, set: c.setSpeech)).toggleStyle(.switch)
+            .controlSize(.small)
           Spacer()
           Button {
             c.scan()
@@ -147,7 +154,7 @@ struct Panel: View {
           }
 
           if !c.revealed && c.suggestion == nil {
-            Ribbon(active: voice.enabled || voice.state.contains("Speaking"))
+            Ribbon(active: voice.enabled || voice.state.contains("Speaking"), level: voice.level)
           }
           if c.reply == "What do you want to pick up again?" && !c.revealed {
             Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))

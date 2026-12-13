@@ -92,7 +92,8 @@ func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
 func address(_ phrase: String) -> String? {
   guard
     let prefix = phrase.range(
-      of: #"^(?:hey[ ,]+)?evie\b[ ,.!?:]*"#, options: [.regularExpression, .caseInsensitive])
+      of: #"^(?:(?:hey[ ,]+)?evie|hey[ ,]+eevee)\b[ ,.!?:]*"#,
+      options: [.regularExpression, .caseInsensitive])
   else { return nil }
   return String(phrase[prefix.upperBound...])
 }

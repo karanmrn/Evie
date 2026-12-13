@@ -4,7 +4,7 @@ import Foundation
 enum Ollama {
   static func models() async throws -> [String] {
     let request = URLRequest(url: endpoint.appendingPathComponent("api/tags"))
-    let result: Tags = try await send(request, timeout: 5)
+    let result: Tags = try await LocalHTTP.send(request, timeout: 5)
     return result.models.compactMap { model in
       guard !model.name.isEmpty, !isCloud(model.name),
         model.remoteHost?.isEmpty != false, model.remoteModel?.isEmpty != false
@@ -25,7 +25,7 @@ enum Ollama {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(Generation(model: name, prompt: prompt))
-    let result: Answer = try await send(request, timeout: 15)
+    let result: Answer = try await LocalHTTP.send(request, timeout: 15)
     return result.response
   }
 
@@ -40,7 +40,37 @@ enum Ollama {
       || (parts.count == 2 && parts.last == "cloud")
   }
 
-  private static func send<Response: Decodable>(
+  private struct Tags: Decodable {
+    struct Model: Decodable {
+      let name: String
+      let remoteHost: String?
+      let remoteModel: String?
+
+      enum CodingKeys: String, CodingKey {
+        case name
+        case remoteHost = "remote_host"
+        case remoteModel = "remote_model"
+      }
+    }
+
+    let models: [Model]
+  }
+
+  private struct Generation: Encodable {
+    let model: String
+    let prompt: String
+    let stream = false
+  }
+
+  private struct Answer: Decodable {
+    let response: String
+  }
+
+  typealias Failure = LocalHTTP.Failure
+}
+
+enum LocalHTTP {
+  static func send<Response: Decodable>(
     _ request: URLRequest, timeout: TimeInterval
   ) async throws -> Response {
     try Task.checkCancellation()
@@ -95,33 +125,7 @@ enum Ollama {
     }
   }
 
-  private struct Tags: Decodable {
-    struct Model: Decodable {
-      let name: String
-      let remoteHost: String?
-      let remoteModel: String?
-
-      enum CodingKeys: String, CodingKey {
-        case name
-        case remoteHost = "remote_host"
-        case remoteModel = "remote_model"
-      }
-    }
-
-    let models: [Model]
-  }
-
-  private struct Generation: Encodable {
-    let model: String
-    let prompt: String
-    let stream = false
-  }
-
-  private struct Answer: Decodable {
-    let response: String
-  }
-
-  private enum Failure: LocalizedError {
+  enum Failure: LocalizedError {
     case missingModel, cloudModel, timeout, redirect, invalidResponse
     case connection(URLError.Code)
     case httpStatus(Int)

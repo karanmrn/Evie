@@ -3,7 +3,7 @@ APP=.build/Evie.app
 build:
 	mkdir -p $(APP)/Contents/MacOS
 	cp Info.plist $(APP)/Contents/
-	xcrun swiftc -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift Ollama.swift Voice.swift Panel.swift Evie.swift -o $(APP)/Contents/MacOS/Evie
+	xcrun swiftc -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift Voice.swift Panel.swift Evie.swift -o $(APP)/Contents/MacOS/Evie
 	codesign --force --sign - $(APP)
 test:
 	mkdir -p .build
@@ -13,6 +13,8 @@ test:
 	.build/preview-tests
 	xcrun swiftc -target arm64-apple-macos26.0 Core.swift Voice.swift Tests/SpeechRate.swift -o .build/speech-tests
 	.build/speech-tests
+	swiftc Ollama.swift LMStudio.swift Tests/LM.swift -o .build/lm-tests
+	.build/lm-tests
 run: build
 	open $(APP)
 

@@ -12,6 +12,15 @@ import SwiftUI
   @Published var suggestion: Note?
   @Published var watching = false
   @Published var audible = false
+  func startTalking() {
+    audible = UserDefaults.standard.object(forKey: "voiceReplies") as? Bool ?? true
+    voice.start()
+  }
+  func setSpeech(_ value: Bool) {
+    UserDefaults.standard.set(value, forKey: "voiceReplies")
+    audible = value
+    if !value && voice.state.hasPrefix("Speaking") { voice.stop() }
+  }
   @Published var bindApp = false
   @Published var currentApp: String?
   @Published var review = false
@@ -29,15 +38,20 @@ import SwiftUI
     UserDefaults.standard.set(name, forKey: "model")
     reply = "Ready for a new conversation."
   }
-  func discover() {
+  func discover(studio: Bool = false) {
     discovery?.cancel()
-    reply = "Checking Ollama on this Mac…"
+    reply = studio ? "Checking LM Studio…" : "Checking Ollama…"
     discovery = Task {
       do {
-        let list = try await Ollama.models()
+        let list: [String]
+        if studio {
+          list = try await LMStudio.catalog().available.map { LMStudio.prefix + $0.key }
+        } else {
+          list = try await Ollama.models()
+        }
         guard !Task.isCancelled else { return }
         options = list
-        reply = list.isEmpty ? "No local models found." : "Choose a model below."
+        reply = list.isEmpty ? "No local models found." : "Choose a model from the menu above."
       } catch { if !Task.isCancelled { reply = error.localizedDescription } }
     }
   }
@@ -72,6 +86,7 @@ import SwiftUI
   private var lastHint = Date.distantPast
   init() {
     refresh()
+    voice.shouldAcknowledge = { [weak self] in self?.audible == true }
     voice.receive = { [weak self] command in self?.submit(command, spoken: true) }
   }
   func refresh() {
@@ -199,7 +214,13 @@ import SwiftUI
       reply = "Asking " + model + "…"
       job = Task {
         do {
-          let answer = try await Ollama.ask(line, model: model)
+          let answer: String
+          if model.hasPrefix(LMStudio.prefix) {
+            answer = try await LMStudio.ask(
+              line, model: String(model.dropFirst(LMStudio.prefix.count)))
+          } else {
+            answer = try await Ollama.ask(line, model: model)
+          }
           guard !Task.isCancelled else { return }
           reply = answer
           if audible && !isolated { voice.speak(answer) }
