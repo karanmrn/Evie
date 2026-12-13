@@ -18,6 +18,8 @@ enum Ollama {
     let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { throw Failure.missingModel }
     guard !isCloud(name) else { throw Failure.cloudModel }
+    let installed = try await models()
+    guard installed.contains(name) else { throw Failure.missingModel }
 
     var request = URLRequest(url: endpoint.appendingPathComponent("api/generate"))
     request.httpMethod = "POST"

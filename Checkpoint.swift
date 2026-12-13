@@ -6,7 +6,7 @@ enum Checkpoint {
     let checkpoints =
       notes
       .filter { note in
-        note.app == nil && note.text.hasPrefix("Checkpoint: ")
+        note.text.hasPrefix("Checkpoint: ")
           && (topic.isEmpty || note.text.range(of: topic, options: .caseInsensitive) != nil)
       }
       .sorted { $0.date > $1.date }
@@ -19,7 +19,7 @@ enum Checkpoint {
     formatter.timeZone = TimeZone(secondsFromGMT: 0)
     formatter.dateFormat = "yyyy-MM-dd"
 
-    return checkpoints.map { "\(formatter.string(from: $0.date)): \($0.text)" }
+    return checkpoints.prefix(3).map { "\(formatter.string(from: $0.date)): \($0.text)" }
       .joined(separator: "\n")
   }
 }

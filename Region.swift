@@ -28,6 +28,10 @@ import Vision
     try await capture(to: image)
     guard files.fileExists(atPath: image.path) else { throw Failure.cancelled }
 
+    return try await recognize(image)
+  }
+
+  static func recognize(_ image: URL) async throws -> String {
     var request = RecognizeTextRequest()
     request.recognitionLevel = .accurate
     let observations = try await request.perform(on: image)
