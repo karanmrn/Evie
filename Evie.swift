@@ -501,10 +501,10 @@ import SwiftUI
         }
       }
     }
+    voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
     guard !isolated else { return }
     let exchange = RecentExchange(model: backend, question: question, answer: answer)
     if !spoken && !backend.isEmpty { typedExchange = exchange }
-    voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
     if spoken && voice.followUp && voice.enabled && voice.isSpeaking && speechID != nil {
       voice.receiveNext = { [weak self] next in
         self?.submit(next, spoken: true, continuation: exchange)
@@ -592,7 +592,10 @@ import SwiftUI
     guard !line.isEmpty else { return }
     clearOffer()
     currentQuestion = ""
-    let eligibleForMatches = !spoken && !isolated && !dictatedDraft
+    // Capture provenance before clearing input resets dictatedDraft. A reviewed
+    // draft may still use commands and playback, but not the typed conversation.
+    let privateTurn = isolated || dictatedDraft
+    let eligibleForMatches = !spoken && !privateTurn
     clearMatches()
     let previousJob = job
     let context = spoken ? continuation : typedExchange
@@ -602,7 +605,7 @@ import SwiftUI
     job = nil
     voice.cancelReply()
     // An ambient request must not inherit a private typed conversation.
-    if previousJob != nil || spoken || isolated {
+    if previousJob != nil || spoken || privateTurn {
       modelSession = nil
       modelConversation.clear()
     } else {
@@ -657,7 +660,7 @@ import SwiftUI
     let prompt =
       chat
       ? chatPrompt(line)
-      : (isolated || previousJob != nil || (studioChat && !spoken)
+      : (privateTurn || previousJob != nil || (studioChat && !spoken)
         ? line : (context?.prompt(line, model: backend) ?? line))
     jobIsSpoken = spoken
     let speechID = audible && !isolated && quickQuestion == nil ? voice.prepareReply() : nil
@@ -666,8 +669,9 @@ import SwiftUI
       // the same bounded handoff used for a local server's next question.
       modelSession = nil
       modelConversation.clear()
-      completeAnswer(answer, question: line, spoken: spoken, isolated: false, speechID: speechID)
-      if !spoken && backend.isEmpty {
+      completeAnswer(
+        answer, question: line, spoken: spoken, isolated: privateTurn, speechID: speechID)
+      if eligibleForMatches && backend.isEmpty {
         typedExchange = RecentExchange(model: backend, question: line, answer: answer)
       }
       return
@@ -686,7 +690,7 @@ import SwiftUI
           let answer = try await provider(prompt, model, partial)
           guard !Task.isCancelled else { return }
           completeAnswer(
-            answer, question: line, spoken: spoken, isolated: isolated, speechID: speechID)
+            answer, question: line, spoken: spoken, isolated: privateTurn, speechID: speechID)
         } catch {
           if !Task.isCancelled {
             voice.cancelReply()
@@ -715,7 +719,7 @@ import SwiftUI
       defer {
         if modelConversation.isCurrent(request.id) {
           job = nil
-          if spoken || isolated {
+          if spoken || privateTurn {
             modelSession = nil
             modelConversation.clear()
           }
@@ -738,7 +742,7 @@ import SwiftUI
           return
         }
         completeAnswer(
-          answer, question: line, spoken: spoken, isolated: isolated, speechID: speechID)
+          answer, question: line, spoken: spoken, isolated: privateTurn, speechID: speechID)
       } catch {
         if !Task.isCancelled, modelConversation.isCurrent(request.id) {
           voice.cancelReply()
