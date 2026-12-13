@@ -1,7 +1,7 @@
 import AVFoundation
-import os
 import SoundAnalysis
 import Speech
+import os
 
 enum WakeSpeechStatus: Equatable, Sendable {
   case waiting, detected, notDetected, unavailable
@@ -71,7 +71,8 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     guard let position = admission.withLock({ $0.reserve(frames: buffer.frameLength) }) else {
       return false
     }
-    guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength) else {
+    guard let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength)
+    else {
       admission.withLock { $0.release() }
       return false
     }
@@ -110,7 +111,8 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
     guard let result = result as? SNClassificationResult, !admission.withLock({ $0.stopped }) else {
       return
     }
-    report(WakeSpeechStatus(confidence: result.classification(forIdentifier: Self.speech)?.confidence))
+    report(
+      WakeSpeechStatus(confidence: result.classification(forIdentifier: Self.speech)?.confidence))
   }
 
   func request(_ request: SNRequest, didFailWithError error: Error) { close(unavailable: true) }

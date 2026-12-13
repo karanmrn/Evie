@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
-import os
 import SoundAnalysis
+import os
 
 @main struct SpeechRateTests {
   @MainActor static func main() async throws {
@@ -111,12 +111,14 @@ import SoundAnalysis
   private static func checkWakeSpeechDiagnostic() async throws {
     let transcript = "Matched: Hey Evie"
     precondition(WakeSpeechStatus.waiting.detail == "Speech detection: waiting for audio")
-    precondition(WakeSpeechStatus(confidence: 0.8).appending(to: transcript)
-      == "Matched: Hey Evie · Speech detected")
+    precondition(
+      WakeSpeechStatus(confidence: 0.8).appending(to: transcript)
+        == "Matched: Hey Evie · Speech detected")
     precondition(WakeSpeechStatus(confidence: 0.49).detail == "No speech detected")
     precondition(WakeSpeechStatus(confidence: nil).detail == "No speech detected")
-    precondition(WakeSpeechStatus.unavailable.appending(to: transcript)
-      == "Matched: Hey Evie · Speech detection unavailable")
+    precondition(
+      WakeSpeechStatus.unavailable.appending(to: transcript)
+        == "Matched: Hey Evie · Speech detection unavailable")
 
     let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
     let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8_192)!
@@ -133,7 +135,8 @@ import SoundAnalysis
       try await Task.sleep(for: .milliseconds(20))
     }
     let observed = result.withLock { $0 }
-    precondition(observed == .notDetected, "Synthetic silence returned: \(String(describing: observed))")
+    precondition(
+      observed == .notDetected, "Synthetic silence returned: \(String(describing: observed))")
     stream.request(SyntheticRequest(), didFailWithError: CancellationError())
     precondition(result.withLock { $0 } == .unavailable)
     precondition(!stream.append(pcm), "A failed stream must not accept more audio")
