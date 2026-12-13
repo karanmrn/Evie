@@ -31,6 +31,16 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     precondition(c.notes.count == 1 && c.reply == "Saved on this Mac.")
     c.submit("recall cobalt")
     precondition(c.revealed && c.topic == "recall cobalt")
+    precondition(c.matchingNotes.count == 1)
+    c.topic = "missing"
+    precondition(c.matchingNotes.isEmpty)
+    c.topic = "cobalt"
+    let originalNotes = c.notes
+    precondition(c.matchingNotes.count == 1)
+    c.notes = []
+    precondition(c.matchingNotes.isEmpty)
+    c.notes = originalNotes
+    precondition(c.matchingNotes.count == 1)
     c.submit("resume")
     precondition(!c.reply.isEmpty)
     for command in ["recall cobalt", "resume", "remember synthetic amber checkpoint"] {

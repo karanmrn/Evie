@@ -393,7 +393,7 @@ struct Panel: View {
             TextField("Search notes", text: $c.topic)
             ScrollView {
               LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(c.revealed ? search(c.topic, c.notes) : []) { n in
+                ForEach(c.matchingNotes) { n in
                   HStack {
                     Button(n.date.formatted()) { NSWorkspace.shared.open(c.vault.path(n.id)) }
                       .buttonStyle(.link)
