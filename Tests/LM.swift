@@ -18,7 +18,7 @@ import Foundation
     precondition(hidden == .skip && first == .append("Hello") && last == .finish("Hello"))
     let token = try Ollama.event(#"{"response":"Hi","thinking":"private","done":false}"#)
     let end = try Ollama.event(#"{"response":"","done":true}"#)
-    precondition(token == .append("Hi") && end == .finish(nil))
+    precondition(token == .append("Hi") && end == .tail(""))
     precondition((try? LMStudio.event(#"data: {"type":"error"}"#)) == nil)
     precondition((try? Ollama.event(#"{"error":"unavailable"}"#)) == nil)
     print("PASS: LM Studio catalog, visible streaming, reasoning exclusion and Ollama events")

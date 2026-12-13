@@ -5,7 +5,10 @@ private let peach = Color(red: 1, green: 0.72, blue: 0.58)
 private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
 
 // Layered contours give the voice a recognizable shape even without motion.
-private struct Ribbon: View {
+private struct Ribbon: View, Equatable {
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.active == rhs.active && lhs.level == rhs.level
+  }
   let active: Bool
   let level: Double
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -170,8 +173,12 @@ struct Panel: View {
 
           if !c.revealed && c.suggestion == nil {
             Ribbon(active: voice.enabled || voice.state.contains("Speaking"), level: voice.level)
+              .equatable()
           }
-          if c.reply == "What do you want to pick up again?" && !c.revealed {
+          if !voice.caption.isEmpty {
+            Text(voice.caption).font(.title3).foregroundStyle(peach).lineLimit(3)
+              .truncationMode(.head).frame(maxWidth: .infinity, alignment: .leading)
+          } else if c.reply == "What do you want to pick up again?" && !c.revealed {
             Text("What’s on your mind?").font(.system(size: 28, weight: .regular, design: .serif))
               .frame(maxWidth: .infinity)
           } else {

@@ -32,6 +32,7 @@ import Speech
   private var installed = false
   var shouldAcknowledge: () -> Bool = { false }
   private var resumeArmed = false
+  @Published private(set) var caption = ""
   @Published private(set) var wakeCheck: String?
   private var checkTimeout: Task<Void, Never>?
   func endCheck() {
@@ -89,6 +90,7 @@ import Speech
     turn = nil
     followUpInProgress = false
     previousGreeting = false
+    caption = ""
     engine.stop()
     if installed {
       engine.inputNode.removeTap(onBus: 0)
@@ -190,13 +192,17 @@ import Speech
     }
     if phrase.isEmpty, turn == nil, !final { return }
     let command = phrase.isEmpty ? nil : match ?? (followUpInProgress ? phrase : nil)
+    // Show revisions immediately, but never surface passive room transcription.
+    let preview = wakeCheck == nil ? String((command ?? "").suffix(100)) : ""
+    if caption != preview { caption = preview }
     turn?.cancel()
     if final {
       finishTurn(command, token: token)
     } else {
       // A pending turn owns rollover until it settles, even if the session timer fires.
       turn = Task {
-        try? await Task.sleep(for: .milliseconds(command == nil ? 1250 : 950))
+        let quietMillis = command == nil ? 1250 : (command == "" ? 700 : 800)
+        try? await Task.sleep(for: .milliseconds(quietMillis))
         guard !Task.isCancelled else { return }
         finishTurn(command, token: token)
       }
@@ -320,7 +326,9 @@ import Speech
     let value = Self.measure(buffer)
     DispatchQueue.main.async { [weak self] in
       guard let self, self.generation == token else { return }
-      self.level = value
+      if abs(self.level - value) > 0.025 || (value == 0 && self.level != 0) {
+        self.level = value
+      }
     }
   }
 

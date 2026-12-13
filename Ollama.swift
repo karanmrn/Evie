@@ -70,7 +70,7 @@ enum Ollama {
     }
     if line.isEmpty { return .skip }
     let value = try JSONDecoder().decode(Answer.self, from: Data(line.utf8))
-    if value.done { return .finish(nil) }
+    if value.done { return .tail(value.response) }
     return .append(value.response)
   }
 
@@ -81,7 +81,8 @@ enum LocalHTTP {
   enum Event: Equatable {
     case skip
     case append(String)
-    case finish(String?)
+    case finish(String)
+    case tail(String)
   }
 
   static func stream(
@@ -107,9 +108,12 @@ enum LocalHTTP {
           next = .now.advanced(by: .milliseconds(40))
         }
       case .finish(let final):
-        let answer = final ?? text
-        guard !answer.isEmpty else { throw Failure.invalidResponse }
-        return answer
+        guard !final.isEmpty else { throw Failure.invalidResponse }
+        return final
+      case .tail(let last):
+        text += last
+        guard !text.isEmpty else { throw Failure.invalidResponse }
+        return text
       }
     }
     // A partial response must not be spoken as a complete one.
