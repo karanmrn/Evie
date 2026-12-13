@@ -1,7 +1,29 @@
 import Foundation
 
 @main struct LMTests {
-  static func main() throws {
+  static func collect(_ lines: [String], parse: (String) throws -> LocalHTTP.Event) async throws
+    -> String
+  {
+    let source = AsyncStream<String> { continuation in
+      for line in lines { continuation.yield(line) }
+      continuation.finish()
+    }
+    return try await LocalHTTP.stream(lines: source, parse: parse, onText: { _ in })
+  }
+
+  static func rejects(_ lines: [String], parse: (String) throws -> LocalHTTP.Event) async {
+    do {
+      _ = try await collect(lines, parse: parse)
+      preconditionFailure("Accepted an incomplete, empty or failed stream")
+    } catch is LocalHTTP.Failure {
+      // Safe local errors, never raw provider messages or decoding diagnostics.
+    } catch is LMStudio.Problem {
+    } catch {
+      preconditionFailure("Unexpected error type: \(type(of: error))")
+    }
+  }
+
+  static func main() async throws {
     let sample =
       #"{"models":[{"type":"embedding","key":"embed"},{"type":"llm","key":"gemma","capabilities":{"reasoning":{"allowed_options":["off","on"]}}}]}"#
     let list = try JSONDecoder().decode(LMStudio.Catalog.self, from: Data(sample.utf8))
@@ -21,6 +43,48 @@ import Foundation
     precondition(token == .append("Hi") && end == .tail(""))
     precondition((try? LMStudio.event(#"data: {"type":"error"}"#)) == nil)
     precondition((try? Ollama.event(#"{"error":"unavailable"}"#)) == nil)
-    print("PASS: LM Studio catalog, visible streaming, reasoning exclusion and Ollama events")
+    let heartbeat = try LMStudio.event("data:   ")
+    precondition(heartbeat == .skip)
+    let lmDelta = #"data: {"type":"message.delta","content":"Hello"}"#
+    let lmEnd =
+      #"data: {"type":"chat.end","result":{"output":[{"type":"message","content":"Hello"}]}}"#
+    let ollamaDelta = #"{"response":"Hello","done":false}"#
+    let ollamaEnd = #"{"response":"!","done":true}"#
+    let lmText = try await collect(
+      [": heartbeat", "event: message.delta", "data:   ", lmDelta, "", lmEnd],
+      parse: LMStudio.event)
+    precondition(lmText == "Hello")
+    let ollamaText = try await collect(["  ", ollamaDelta, ollamaEnd], parse: Ollama.event)
+    precondition(ollamaText == "Hello!")
+    let emptyTail = try await collect(
+      [ollamaDelta, #"{"response":"","done":true}"#], parse: Ollama.event)
+    precondition(emptyTail == "Hello")
+    let whitespaceToken = try await collect(
+      [#"{"response":" ","done":false}"#, ollamaEnd], parse: Ollama.event)
+    precondition(whitespaceToken == " !")
+    // A complete terminal JSON line does not need a trailing newline or prior deltas.
+    let finalOnly = try await collect([lmEnd], parse: LMStudio.event)
+    precondition(finalOnly == "Hello")
+    let tailOnly = try await collect([ollamaEnd], parse: Ollama.event)
+    precondition(tailOnly == "!")
+    for lines in [
+      [], [lmDelta], [lmDelta, #"data: {"type":"chat.end""#],
+      [lmDelta, #"data: {"type":"chat.error","error":"synthetic detail"}"#],
+      [#"data: {"type":"chat.end","result":{"output":[]}}"#],
+      [#"data: {"type":"chat.end","result":{"output":[{"type":"message","content":"  "}]}}"#],
+      [lmDelta, #"data: {"type":"message.delta","error":"synthetic detail"}"#],
+      [#"data: {"type":"chat.end","result":{"output":[{"type":"reasoning","content":"hidden"}]}}"#],
+    ] {
+      await rejects(lines, parse: LMStudio.event)
+    }
+    for lines in [
+      [], [ollamaDelta], [ollamaDelta, #"{"response":"!","done":tru"#],
+      [ollamaDelta, #"{"error":"synthetic detail"}"#],
+      [#"{"response":"","done":true}"#], [#"{"response":"  ","done":true}"#],
+      [#"{"response":"Hi","done":true,"error":"synthetic detail"}"#],
+    ] {
+      await rejects(lines, parse: Ollama.event)
+    }
+    print("PASS: local provider streaming, truncation, completion, empty output and safe errors")
   }
 }

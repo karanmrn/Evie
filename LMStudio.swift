@@ -77,9 +77,19 @@ enum LMStudio {
       let type: String
       let content: String?
       let result: Reply?
+      let error: String?
     }
     guard line.hasPrefix("data:") else { return .skip }
-    let item = try JSONDecoder().decode(Event.self, from: Data(line.dropFirst(5).utf8))
+    let payload = line.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !payload.isEmpty else { return .skip }
+    let item: Event
+    do {
+      item = try JSONDecoder().decode(Event.self, from: Data(payload.utf8))
+    } catch {
+      // Do not expose provider payloads or decoder diagnostics to the user.
+      throw Problem.unavailable
+    }
+    guard item.error == nil else { throw Problem.unavailable }
     switch item.type {
     case "message.delta": return .append(item.content ?? "")
     case "chat.end":

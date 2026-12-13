@@ -67,9 +67,16 @@ enum Ollama {
     struct Answer: Decodable {
       let response: String
       let done: Bool
+      let error: String?
     }
-    if line.isEmpty { return .skip }
-    let value = try JSONDecoder().decode(Answer.self, from: Data(line.utf8))
+    if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .skip }
+    let value: Answer
+    do {
+      value = try JSONDecoder().decode(Answer.self, from: Data(line.utf8))
+    } catch {
+      throw Failure.invalidResponse
+    }
+    guard value.error == nil else { throw Failure.invalidResponse }
     if value.done { return .tail(value.response) }
     return .append(value.response)
   }
@@ -95,9 +102,18 @@ enum LocalHTTP {
     let (bytes, response) = try await client.bytes(for: request)
     guard let http = response as? HTTPURLResponse else { throw Failure.invalidResponse }
     guard (200..<300).contains(http.statusCode) else { throw Failure.httpStatus(http.statusCode) }
+    return try await stream(lines: bytes.lines, parse: parse, onText: onText)
+  }
+
+  // Share the completion checks with synthetic, network-free regression tests.
+  static func stream<Lines: AsyncSequence>(
+    lines: Lines, parse: (String) throws -> Event,
+    onText: @MainActor (String) -> Void
+  ) async throws -> String where Lines.Element == String {
+    try Task.checkCancellation()
     var text = ""
     var next = ContinuousClock.now
-    for try await line in bytes.lines {
+    for try await line in lines {
       try Task.checkCancellation()
       switch try parse(line) {
       case .skip: continue
@@ -108,11 +124,15 @@ enum LocalHTTP {
           next = .now.advanced(by: .milliseconds(40))
         }
       case .finish(let final):
-        guard !final.isEmpty else { throw Failure.invalidResponse }
+        guard !final.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          throw Failure.invalidResponse
+        }
         return final
       case .tail(let last):
         text += last
-        guard !text.isEmpty else { throw Failure.invalidResponse }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          throw Failure.invalidResponse
+        }
         return text
       }
     }
