@@ -18,7 +18,8 @@ final class NSWorkspace {
 }
 struct FakeVault {
   var contents = [Note]()
-  func load() throws -> [Note] { contents }
+  var reads = 0
+  mutating func load() throws -> [Note] { reads += 1; return contents }
 }
 @MainActor final class Companion {
   var vault = FakeVault()
@@ -82,6 +83,22 @@ struct FakeVault {
     c.activated()
     c.refresh()
     precondition(c.currentApp == nil && c.suggestion == nil && !c.bindApp)
+    c.vault.contents = [editor]
+    NSWorkspace.shared.frontmostApplication = App(bundleIdentifier: "unlinked")
+    c.lastHint = .distantPast
+    c.watch(true)
+    let baseline = c.vault.reads
+    for i in 0..<500 {
+      NSWorkspace.shared.frontmostApplication = App(bundleIdentifier: "unrelated-\(i)")
+      c.activated()
+    }
+    print("500 unrelated activations: \(c.vault.reads - baseline) vault reads")
+    precondition(c.vault.reads == baseline, "unrelated app switches must not rescan the vault")
+    c.vault.contents = []
+    NSWorkspace.shared.frontmostApplication = App(bundleIdentifier: "editor")
+    c.activated()
+    precondition(c.suggestion == nil && c.vault.reads == baseline + 1, "revalidate before surfacing")
+    c.watch(false)
     print("PASS: synthetic opt-in, app switches, self activation, cooldown, refresh, unknown app, stop")
   }
 }

@@ -456,7 +456,8 @@ import SwiftUI
     bindApp = false
     suggestion = nil
     guard value else { return }
-    activated()
+    refresh()
+    activated(fresh: true)
     events = center.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in Task { @MainActor in self?.activated() } }
@@ -477,7 +478,7 @@ import SwiftUI
       suggestion = nil
     }
   }
-  func activated() {
+  func activated(fresh: Bool = false) {
     updateAppContext()
     if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
       id == Bundle.main.bundleIdentifier
@@ -487,8 +488,11 @@ import SwiftUI
     guard watching, let id = currentApp,
       suggestion == nil, Date().timeIntervalSince(lastHint) > 3600
     else { return }
-    refresh()
-    if let note = hint(id, notes, Date()) {
+    // Most app switches cannot yield a reminder. Avoid reloading every file,
+    // pruning the index and clearing unrelated search results on these misses.
+    guard hint(id, notes, Date()) != nil else { return }
+    if !fresh { refresh() }
+    if currentApp == id, let note = hint(id, notes, Date()) {
       suggestion = note
       lastHint = Date()
     }
