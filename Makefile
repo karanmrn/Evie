@@ -19,6 +19,8 @@ test:
 	.build/activity
 	swiftc Ollama.swift LMStudio.swift Tests/LM.swift -o .build/lm-tests
 	.build/lm-tests
+	xcrun swiftc -D COMPANION_TEST -target arm64-apple-macos26.0 Core.swift ModelState.swift Checkpoint.swift Region.swift LMStudio.swift Ollama.swift SpeechActivity.swift Voice.swift Panel.swift Evie.swift Tests/Companion.swift -o .build/companion-tests
+	.build/companion-tests
 run: build
 	open $(APP)
 
