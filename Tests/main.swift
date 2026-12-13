@@ -168,6 +168,19 @@ precondition(address("OK Evie") == "")
 precondition(address("Hey E.V.!") == "")
 precondition(address("Hey, EV what time is it") == "what time is it")
 precondition(address("EV charger") == nil && address("Hey Harvey") == nil)
+for phrase in [
+  "Hey EV chargers are expensive", "Hey, EV charging takes time",
+  "Okay E.V. batteries last years", "Hello EV sales are up",
+] {
+  precondition(wakeCommand([phrase, "Hey Evie"]) == nil, phrase)
+}
+for greeting in ["Hey—Evie", "Hey… Evie", "Hello – Evie", "Okay,  Evie"] {
+  precondition(address(greeting) == "")
+  precondition(address(greeting + ", how are you?") == "how are you?")
+}
+precondition(address("Hey—Eva") == nil && address("Hey—EV") == nil)
+precondition(address("Hey Evie, EV chargers are expensive") == "EV chargers are expensive")
+precondition(address("Hey EV what is a battery?") == "what is a battery?")
 precondition(address("Play Evie") == nil && address("they said hey Evie") == nil)
 precondition(address("Hey Evie…") == "")
 precondition(wakeCommand(["Hey EV", "Hey Evie"]) == "")

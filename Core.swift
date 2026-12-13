@@ -591,10 +591,22 @@ func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
 func address(_ phrase: String) -> String? {
   guard
     let prefix = phrase.range(
-      of: #"^(?:evie|(?:hey|hello|ok(?:ay)?)[ ,]+(?:evie|eevee|e[ .]*v))\b[ ,.!?:…–—-]*"#,
+      of:
+        #"^(?:evie|(?:hey|hello|ok(?:ay)?)(?:[ ,…–—]+evie|[ ,]+(?:eevee|e[ .]*v)))\b[ ,.!?:…–—-]*"#,
       options: [.regularExpression, .caseInsensitive])
   else { return nil }
-  return String(phrase[prefix.upperBound...])
+  let tail = String(phrase[prefix.upperBound...])
+  // The spelling alias “EV” also starts ordinary electric-vehicle phrases.
+  // Suppress that alias only, not a request actually addressed to Evie.
+  if phrase[prefix].range(of: #"e[ .]*v\b"#, options: [.regularExpression, .caseInsensitive])
+    != nil,
+    tail.range(
+      of: #"^(?:chargers?|charging|batter(?:y|ies)|sales)\b"#,
+      options: [.regularExpression, .caseInsensitive]) != nil
+  {
+    return nil
+  }
+  return tail
 }
 
 func wakeHints(focused: Bool) -> [String] {
