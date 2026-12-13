@@ -109,7 +109,9 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     precondition(prompts.last == "typed after speech")
     chat.halt()
     let question = "When does the Aurora migration begin?"
-    let secret = "Aurora migration starts Monday."
+    let secret = "Aurora migration starts Monday. [[Atlas auth]]"
+    let linkedUpdate = "[[Atlas auth]] has passed."
+    chat.submit("remember " + linkedUpdate)
     chat.submit("remember " + secret)
     chat.submit(question)
     await chat.job?.value
@@ -118,8 +120,8 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     chat.submit(question)
     await chat.job?.value
     await chat.matchTask?.value
-    precondition(!chat.revealed && chat.questionMatches.map(\.text) == [secret])
-    precondition(!prompts.last!.contains(secret))
+    precondition(!chat.revealed && Set(chat.questionMatches.map(\.text)) == [secret, linkedUpdate])
+    precondition(!prompts.last!.contains(secret) && !prompts.last!.contains(linkedUpdate))
     chat.acceptDraft(question)
     chat.submit(chat.input)
     await chat.job?.value
