@@ -10,6 +10,18 @@ import Foundation
     precondition(voice.endOfSpeechPauseMilliseconds(for: nil) == 1250)
     precondition(voice.endOfSpeechPauseMilliseconds(for: "") == 700)
     precondition(voice.endOfSpeechPauseMilliseconds(for: "hello") == 800)
+    precondition(!voice.followUp)
+    voice.followUp = true
+    let cancelled = voice.prepareReply()
+    voice.stop()
+    voice.updateReply(cancelled, text: "Must not play.", final: true, spoken: true)
+    precondition(!voice.followUp && voice.state == "Mic off" && !voice.enabled)
+    let replaced = voice.prepareReply()
+    let active = voice.prepareReply()
+    voice.updateReply(replaced, text: "Must not play.", final: true, spoken: true)
+    voice.updateReply(active, text: "Unfinished", final: false, spoken: true)
+    precondition(voice.state == "Mic off")
+    voice.cancelReply()
     let normal = voice.utterance("Normal")
     precondition(normal.rate == AVSpeechUtteranceDefaultSpeechRate)
     voice.speed = 0.75

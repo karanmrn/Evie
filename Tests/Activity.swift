@@ -5,16 +5,20 @@
     calibratedNoiseAndTransients()
     driftingNoise()
     invalidFrames()
-    print("PASS: speech activity in quiet, calibrated and drifting noise; pauses, reset and invalid frames")
+    print(
+      "PASS: speech activity in quiet, calibrated and drifting noise; pauses, reset and invalid frames"
+    )
   }
 
   static func quietSpeechAndPauses() {
     var activity = SpeechActivity()
-    precondition(activity.observe(rms: 0, for: .seconds(2)) == nil, "Silence alone cannot end a turn")
+    precondition(
+      activity.observe(rms: 0, for: .seconds(2)) == nil, "Silence alone cannot end a turn")
     precondition(activity.observe(rms: 0.004, for: .milliseconds(40)) == nil)
     precondition(activity.observe(rms: 0.004, for: .milliseconds(20)) == .speechStarted)
     precondition(activity.observe(rms: 0, for: .milliseconds(500)) == nil, "Keep a short pause")
-    precondition(activity.observe(rms: 0.0025, for: .milliseconds(20)) == nil, "A soft tail resets silence")
+    precondition(
+      activity.observe(rms: 0.0025, for: .milliseconds(20)) == nil, "A soft tail resets silence")
     precondition(activity.observe(rms: 0, for: .milliseconds(599)) == nil)
     precondition(activity.observe(rms: 0, for: .milliseconds(1)) == .endpoint)
     precondition(activity.observe(rms: 0, for: .seconds(1)) == nil, "Endpoint fires once")
@@ -31,7 +35,8 @@
     }
     precondition(activity.observe(rms: 0.4, for: .milliseconds(20)) == nil)
     precondition(activity.observe(rms: 0.024, for: .milliseconds(20)) == nil)
-    precondition(activity.observe(rms: 0.08, for: .milliseconds(40)) == nil, "Spike cannot count toward onset")
+    precondition(
+      activity.observe(rms: 0.08, for: .milliseconds(40)) == nil, "Spike cannot count toward onset")
     precondition(activity.observe(rms: 0.08, for: .milliseconds(20)) == .speechStarted)
     precondition(activity.observe(rms: 0.024, for: .milliseconds(600)) == .endpoint)
     let floor = activity.noiseFloorRMS
