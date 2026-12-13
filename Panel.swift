@@ -302,18 +302,21 @@ struct Panel: View {
               c.input = "checkpoint " + c.input
             } label: {
               Label("Checkpoint", systemImage: "bookmark")
+                .contentShape(Rectangle())
             }.disabled(voice.dictating).help("Add a checkpoint prefix, then press Return to save.")
             Spacer()
             Button {
               c.submit("resume " + c.input)
             } label: {
               Label("Resume", systemImage: "clock.arrow.circlepath")
+                .contentShape(Rectangle())
             }.help("Resume the latest checkpoints for this topic.")
             Spacer()
             Button {
               c.revealed.toggle()
             } label: {
               Label(c.revealed ? "Hide notes" : "Notes", systemImage: "note.text")
+                .contentShape(Rectangle())
             }
           }.buttonStyle(.plain).foregroundStyle(peach)
           if c.revealed {
