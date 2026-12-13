@@ -49,6 +49,40 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     precondition(defaults.string(forKey: "model") == "synthetic-model")
     c.setSpeech(false)
     precondition(!c.audible && defaults.object(forKey: "voiceReplies") as? Bool == false)
+    var prompts: [String] = []
+    let chat = Companion(
+      vault: Vault(root: root), defaults: defaults,
+      askLocal: { prompt, _, _ in
+        prompts.append(prompt)
+        return "answer-\(prompts.count)"
+      })
+    for question in ["typed-private", "second", "third"] {
+      chat.submit(question)
+      await chat.job?.value
+    }
+    guard prompts[1].contains("typed-private"), prompts[1].contains("answer-1"),
+      !prompts[2].contains("typed-private"), prompts[2].contains("second")
+    else {
+      print("FAIL: missing or unbounded typed context")
+      exit(1)
+    }
+    chat.voice.enabled = true
+    chat.submit("ambient", spoken: true)
+    await chat.job?.value
+    chat.submit("post-voice")
+    await chat.job?.value
+    chat.submit("screen-secret", isolated: true)
+    await chat.job?.value
+    chat.submit("post-screen")
+    await chat.job?.value
+    chat.halt()
+    chat.submit("new start")
+    await chat.job?.value
+    precondition(
+      Array(prompts.suffix(5)) == [
+        "ambient", "post-voice", "screen-secret", "post-screen", "new start",
+      ])
+    chat.halt()
     var resumeAnswer: CheckedContinuation<Void, Never>?
     let delayed = Companion(
       vault: Vault(root: root), defaults: defaults,

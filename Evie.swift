@@ -27,6 +27,7 @@ import SwiftUI
     if !value { voice.cancelReply() }
   }
   func interrupt() {
+    typedExchange = nil
     job?.cancel()
     job = nil
     modelConversation.clear()
@@ -161,6 +162,23 @@ import SwiftUI
     input = text
     reply = "Review the words below. Edit them before sending."
   }
+  private var typedExchange: RecentExchange?
+
+  private func completeAnswer(
+    _ answer: String, question: String, spoken: Bool, isolated: Bool, speechID: UUID?
+  ) {
+    reply = answer
+    guard !isolated else { return }
+    let exchange = RecentExchange(model: backend, question: question, answer: answer)
+    if !spoken && !backend.isEmpty { typedExchange = exchange }
+    voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
+    if spoken && voice.followUp && voice.enabled && voice.isSpeaking && speechID != nil {
+      voice.receiveNext = { [weak self] next in
+        self?.submit(next, spoken: true, continuation: exchange)
+      }
+    }
+  }
+
   func refresh() {
     updateAppContext()
     do {
@@ -225,13 +243,18 @@ import SwiftUI
       lastHint = Date()
     }
   }
-  func submit(_ raw: String, spoken: Bool = false, isolated: Bool = false) {
+  func submit(
+    _ raw: String, spoken: Bool = false, isolated: Bool = false, continuation: RecentExchange? = nil
+  ) {
     guard !voice.dictating, !scanning, screenText.isEmpty,
       !spoken || (voice.enabled && input.isEmpty && !review)
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
     let previousJob = job
+    let context = spoken ? continuation : typedExchange
+    typedExchange = nil
+    voice.receiveNext = nil
     previousJob?.cancel()
     job = nil
     voice.cancelReply()
@@ -285,6 +308,8 @@ import SwiftUI
       reply = search(line, notes).isEmpty ? "No matching note." : "Saved notes · newest first"
       return
     }
+    let prompt =
+      isolated || previousJob != nil ? line : (context?.prompt(line, model: backend) ?? line)
     jobIsSpoken = spoken
     let speechID = audible && !isolated ? voice.prepareReply() : nil
     if !backend.isEmpty {
@@ -297,10 +322,10 @@ import SwiftUI
             self.reply = text
             self.voice.updateReply(speechID, text: text, final: false, spoken: spoken)
           }
-          let answer = try await askLocal(line, model, partial)
+          let answer = try await askLocal(prompt, model, partial)
           guard !Task.isCancelled else { return }
-          reply = answer
-          voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
+          completeAnswer(
+            answer, question: line, spoken: spoken, isolated: isolated, speechID: speechID)
         } catch {
           if !Task.isCancelled {
             voice.cancelReply()
@@ -337,7 +362,7 @@ import SwiftUI
       }
       do {
         var answer = ""
-        for try await snapshot in session.streamResponse(to: line) {
+        for try await snapshot in session.streamResponse(to: prompt) {
           guard !Task.isCancelled, modelConversation.isCurrent(request.id) else { return }
           answer = snapshot.content
           if !answer.isEmpty {
@@ -351,7 +376,8 @@ import SwiftUI
           reply = "No answer. Try another question."
           return
         }
-        voice.updateReply(speechID, text: answer, final: true, spoken: spoken)
+        completeAnswer(
+          answer, question: line, spoken: spoken, isolated: isolated, speechID: speechID)
       } catch {
         if !Task.isCancelled, modelConversation.isCurrent(request.id) {
           voice.cancelReply()
@@ -361,6 +387,7 @@ import SwiftUI
     }
   }
   func halt() {
+    typedExchange = nil
     jobIsSpoken = false
     discovery?.cancel()
     screenText = ""

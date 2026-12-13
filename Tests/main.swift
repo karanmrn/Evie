@@ -47,6 +47,12 @@ precondition(hint("editor", notes, old) == nil)
 try vault.dismiss(first)
 let after = try vault.load()
 precondition(hint("editor", after, now) == nil && after.count == 1)
+let nowForContext = ContinuousClock.now
+let context = RecentExchange(model: "m", question: "private", answer: "answer", now: nowForContext)
+precondition(context.prompt("next", model: "m", now: nowForContext).contains("private"))
+precondition(context.prompt("next", model: "other", now: nowForContext) == "next")
+precondition(
+  context.prompt("next", model: "m", now: nowForContext.advanced(by: .seconds(180))) == "next")
 precondition(address("Hey Evie, recall Atlas") == "recall Atlas")
 precondition(address("Evie") == "")
 precondition(address("Hey Evie?") == "")

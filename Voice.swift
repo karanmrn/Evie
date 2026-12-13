@@ -140,6 +140,8 @@ import Speech
     listen(armed: true)
   }
   var receive: ((String) -> Void)?
+  // A continuation is valid only for the optional window after audible playback.
+  var receiveNext: ((String) -> Void)?
   var draftReady: ((String) -> Void)?
   @Published private(set) var dictating = false
   private var draftRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -221,6 +223,7 @@ import Speech
     playedAudio = false
     resumeArmed = false
     optionalFollowUp = false
+    receiveNext = nil
     activeEnergy = false
     activity = SpeechActivity(trailingSilence: .milliseconds(260))
     synthesisEnded = false
@@ -436,9 +439,10 @@ import Speech
       speak("I'm here.", armAfter: true)
       return
     }
+    let handler = followUp && followUpInProgress ? (receiveNext ?? receive) : receive
     listen(armed: command == "")
     guard generation == token + 1, enabled, let command, !command.isEmpty else { return }
-    receive?(command)
+    handler?(command)
   }
 
   func utterance(_ text: String) -> AVSpeechUtterance {
@@ -555,7 +559,9 @@ import Speech
     let armed = playedAudio && (resumeArmed || (optionalFollowUp && followUp))
     onPlaybackFinished?(armed)
     if enabled, authorized {
+      let next = armed && optionalFollowUp && !resumeArmed ? receiveNext : nil
       listen(armed: armed)
+      if enabled { receiveNext = next }
     } else {
       stop()
     }
