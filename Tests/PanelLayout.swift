@@ -17,6 +17,14 @@ import SwiftUI
     func size() -> CGSize {
       NSHostingView(rootView: Panel(c: c, voice: c.voice)).fittingSize
     }
+    let earlier = ChatTurn(question: "How did we travel yesterday?", answer: "We used a car.")
+    let later = ChatTurn(question: "Train or bus?", answer: "Train.")
+    let results = ThreadSearch.search("automobile", turns: [earlier, later]) { key, word in
+      key == "automobile" && word == "car" ? 0.1 : 2
+    }
+    precondition(results.exact.isEmpty && results.related == [earlier.id])
+    let exact = ThreadSearch.search("YESTERDAY", turns: [earlier, later]) { _, _ in 2 }
+    precondition(exact.exact == [earlier.id] && exact.related.isEmpty)
     let initial = size()
     c.setup = true
     for section in Panel.Section.allCases {

@@ -92,7 +92,24 @@ import SwiftUI
   }
 }
 
+private struct LineHighlights: View {
+  let boxes: [CGRect]
+  var body: some View {
+    GeometryReader { proxy in
+      ForEach(boxes.indices, id: \.self) { index in
+        let frame = Region.highlight(boxes[index], in: proxy.size)
+        RoundedRectangle(cornerRadius: 3).fill(.yellow.opacity(0.26))
+          .overlay(RoundedRectangle(cornerRadius: 3).stroke(.orange, lineWidth: 2))
+          .frame(width: frame.width, height: frame.height).position(x: frame.midX, y: frame.midY)
+      }
+    }.allowsHitTesting(false).accessibilityHidden(true)
+  }
+}
+
 struct VisualSheet: View {
+  @State var needle = ""
+  @State private var boxes = [CGRect]()
+  @State private var status = ""
   @ObservedObject var session: VisualInquiry
   let close: () -> Void
   @State private var zoom = false
@@ -118,9 +135,12 @@ struct VisualSheet: View {
           RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.055))
           if let bytes = session.png, let image = NSImage(data: bytes) {
             if zoom {
-              ScrollView([.horizontal, .vertical]) { Image(nsImage: image).fixedSize() }
+              ScrollView([.horizontal, .vertical]) {
+                Image(nsImage: image).fixedSize().overlay(LineHighlights(boxes: boxes))
+              }
             } else {
-              Image(nsImage: image).resizable().scaledToFit().padding(8)
+              Image(nsImage: image).resizable().scaledToFit().overlay(LineHighlights(boxes: boxes))
+                .padding(8)
             }
           } else if session.task != nil {
             ProgressView("Select a region…")
@@ -132,12 +152,37 @@ struct VisualSheet: View {
             }
           }
         }.frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 14))
-        if session.png != nil {
+        if let data = session.png {
+          HStack {
+            TextField("Find text locally · not a redaction", text: $needle).textFieldStyle(
+              .roundedBorder)
+            Text(status).font(.caption).foregroundStyle(.secondary)
+          }.task(id: needle) {
+            boxes = []
+            status = ""
+            let text = needle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            guard text.utf8.count <= 128 else {
+              status = "Shorten query"
+              return
+            }
+            do {
+              try await Task.sleep(for: .milliseconds(250))
+              status = "Finding…"
+              let found = try await Region.locate(text, in: data)
+              guard !Task.isCancelled else { return }
+              boxes = found
+              status = found.isEmpty ? "No matches" : "Lines: \(found.count)"
+            } catch { if !Task.isCancelled { status = "Unavailable" } }
+          }
           HStack {
             Button(zoom ? "Fit preview" : "Inspect at full size") { zoom.toggle() }
             Spacer()
             Button("Select again") {
               zoom = false
+              needle = ""
+              boxes = []
+              status = ""
               session.select()
             }
           }
@@ -169,11 +214,15 @@ struct VisualSheet: View {
         HStack {
           Button("Discard", action: close)
           Spacer()
-          Button("Send image once") { session.send() }.buttonStyle(.borderedProminent).disabled(
+          Button("Send image once") {
+            needle = ""
+            boxes = []
+            session.send()
+          }.buttonStyle(.borderedProminent).disabled(
             !session.canSend)
         }
       }
-    }.padding(22).frame(width: 460, height: 560).background(
+    }.padding(22).frame(width: 460, height: 600).background(
       Color(red: 0.1, green: 0.08, blue: 0.135)
     ).environment(\.colorScheme, .dark).tint(Color(red: 1, green: 0.72, blue: 0.58))
   }

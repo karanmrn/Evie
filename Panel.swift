@@ -125,9 +125,41 @@ private struct RelatedRequest: Equatable {
   let notes: [Note]
 }
 
+struct ThreadSearch {
+  var exact: [UUID]
+  var related: [UUID]
+  static func search(_ query: String, turns: [ChatTurn], distance: (String, String) -> Double)
+    -> Self
+  {
+    let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, text.utf8.count <= 256 else { return Self(exact: [], related: []) }
+    var exact = [UUID]()
+    var candidates = [Note]()
+    for turn in turns.suffix(30).reversed() {
+      if Task.isCancelled { return Self(exact: [], related: []) }
+      let body = turn.question + "\n" + turn.answer
+      if body.localizedCaseInsensitiveContains(text) {
+        exact.append(turn.id)
+      } else {
+        candidates.append(Note(id: turn.id, date: .distantPast, app: nil, text: body))
+      }
+    }
+    return Self(
+      exact: exact, related: relatedNotes(text, candidates, literal: true, distance: distance))
+  }
+}
+
 private actor RelatedIndex {
   static let shared = RelatedIndex()
   private lazy var embedding = NLEmbedding.wordEmbedding(for: .english)
+  func find(_ query: String, in turns: [ChatTurn]) -> ThreadSearch {
+    ThreadSearch.search(query, turns: turns) { key, word in
+      guard let embedding, embedding.contains(key), embedding.contains(word) else {
+        return .infinity
+      }
+      return embedding.distance(between: key, and: word)
+    }
+  }
   func results(_ request: RelatedRequest) -> [UUID]? {
     guard !Task.isCancelled, let embedding else { return nil }
     // Only query keys (at most four); no note data survives this request.
@@ -484,7 +516,70 @@ struct QuickChat: View {
   }
 }
 
+struct ThreadFinder: View {
+  @ObservedObject var c: Companion
+  @Environment(\.dismiss) private var dismiss
+  @State var query = ""
+  @FocusState private var focused: Bool
+  @State private var result: ThreadSearch?
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack {
+        Text("Find in chat").font(.system(size: 25, weight: .medium, design: .serif))
+        Spacer()
+        Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+      }
+      TextField("Words or a phrase", text: $query).focused($focused).textFieldStyle(.roundedBorder)
+      Label("Only this open conversation · Not sent to a model", systemImage: "lock").font(.caption)
+        .foregroundStyle(.secondary)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(
+              "Search questions and answers. Related English words may appear below exact matches.")
+          } else if query.utf8.count > 256 {
+            Text("Shorten the search to 256 bytes.")
+          } else if let result {
+            if result.exact.isEmpty && result.related.isEmpty {
+              Text("No matches in this conversation.")
+            }
+            results("Exact matches", result.exact)
+            results("Possibly related", result.related)
+          } else {
+            Text("Searching…")
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }.padding(22).frame(width: 440, height: 470).background(dusk)
+      .preferredColorScheme(.dark).onAppear { focused = true }
+      .onChange(of: c.turns) { dismiss() }
+      .task(id: query) {
+        result = nil
+        guard !query.isEmpty, query.utf8.count <= 256 else { return }
+        do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+        let matches = await RelatedIndex.shared.find(query, in: c.turns)
+        if !Task.isCancelled { result = matches }
+      }
+  }
+
+  @ViewBuilder private func results(_ title: String, _ ids: [UUID]) -> some View {
+    if !ids.isEmpty {
+      Text(title).font(.headline).foregroundStyle(peach)
+      ForEach(ids, id: \.self) { id in
+        if let pair = c.turns.first(where: { $0.id == id }) {
+          VStack(alignment: .leading, spacing: 8) {
+            Text(pair.question).fontWeight(.medium)
+            Text(pair.answer).foregroundStyle(.secondary)
+          }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+        }
+      }
+    }
+  }
+}
+
 struct Panel: View {
+  @State private var finding = false
   enum Section: String, CaseIterable {
     case models = "Models"
     case voice = "Voice"
@@ -527,6 +622,9 @@ struct Panel: View {
         typing = true
       }.disabled(voice.dictating || c.job != nil)
       if c.studioChat {
+        Button("Find in chat…") { finding = true }
+          .disabled(c.turns.isEmpty || voice.enabled || voiceBusy || voice.dictating)
+          .keyboardShortcut("f")
         if c.savingChat {
           Button("Close saved chat") { c.newChat() }.disabled(c.job != nil)
         } else {
@@ -1036,6 +1134,9 @@ struct Panel: View {
         Button("Delete", role: .destructive) { c.deleteHistory() }
       } message: {
         Text("Clears this thread and its local archive. Saved notes are not affected.")
+      }
+      .sheet(isPresented: $finding) {
+        ThreadFinder(c: c)
       }
       .sheet(isPresented: $calibrating) {
         CalibrationSheet(voice: voice, revision: c.inputRevision)
