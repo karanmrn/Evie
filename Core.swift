@@ -34,7 +34,7 @@ struct SentenceQueue {
   }
 }
 
-struct Note: Identifiable {
+struct Note: Identifiable, Equatable {
   let id: UUID
   let date: Date
   let app: String?
@@ -134,7 +134,9 @@ func parseRecallQuery(_ query: String, now: Date, calendar: Calendar = .current)
     else { return nil }
     window = exact
     terms.removeLast(3)
-  } else if terms.count >= 3, terms.last == "ago", ["month", "months"].contains(terms[terms.count - 2]) {
+  } else if terms.count >= 3, terms.last == "ago",
+    ["month", "months"].contains(terms[terms.count - 2])
+  {
     let count = terms[terms.count - 3]
     // Center on the calendar anniversary (e.g. August 31 -> February 29), not 30-day months.
     guard let months = Int(count) ?? numbers.firstIndex(of: count), (1...1200).contains(months),
@@ -159,6 +161,39 @@ func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .c
     if let window = parsed.window, !window.contains(note.date) { return false }
     return keys.isEmpty || keys.isSubset(of: recallWords(note.text))
   }.sorted { $0.date > $1.date }
+}
+// Suggestions only: exact search, app hints and model context never use these IDs.
+func relatedNotes(
+  _ query: String, _ notes: [Note], now: Date = Date(), calendar: Calendar = .current,
+  distance: (String, String) -> Double
+) -> [UUID] {
+  guard let parsed = parseRecallQuery(query, now: now, calendar: calendar),
+    (1...4).contains(parsed.terms.count)
+  else { return [] }
+  let keys = Set(parsed.terms)
+  var scores: [(UUID, Double)] = []
+  for note in notes.lazy.filter({ parsed.window?.contains($0.date) ?? true }).prefix(250) {
+    if Task.isCancelled { return [] }
+    let words = Set(recallWords(String(note.text.prefix(1200))))
+    let missing = keys.subtracting(words)
+    guard !missing.isEmpty else { continue }
+    if note.text.count > 1200 && keys.isSubset(of: recallWords(note.text)) { continue }
+    var worst = 0.0
+    for key in missing {
+      guard key.count >= 3, key.allSatisfy(\.isLetter) else {
+        worst = .infinity
+        break
+      }
+      var best = Double.infinity
+      for word in words where word.count >= 3 && word.allSatisfy(\.isLetter) {
+        best = min(best, distance(key, word))
+      }
+      worst = max(worst, best)
+      if worst > 0.96 { break }
+    }
+    if worst <= 0.96 { scores.append((note.id, worst)) }
+  }
+  return scores.sorted { $0.1 < $1.1 }.prefix(5).map(\.0)
 }
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
   notes.first { $0.app == app && now.timeIntervalSince($0.date) >= 90 * 86400 }
