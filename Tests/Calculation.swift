@@ -45,6 +45,14 @@
     ] {
       precondition(localCalculation(question) == nil, question)
     }
-    print("PASS: local calculation and fallback")
+    for a in 1...32 {
+      for b in 1...16 {
+        let product = a * b
+        precondition(localCalculation("What is \(a) times \(b)?") == String(product))
+        precondition(localCalculation("Grade the claim: \(a) + \(b) = \(a+b+1)") == "INCORRECT")
+        precondition(localCalculation("Calculate (\(a)+\(b))*2") == String(2 * (a + b)))
+      }
+    }
+    print("PASS: local calculation and fallback, including 1536 generated cases")
   }
 }

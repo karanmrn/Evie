@@ -34,6 +34,10 @@ Use synthetic examples only in this preview. Start with typing; do not enable th
 
 Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
 
+## Local calculations
+
+Self-contained arithmetic such as `What is 47 plus 36?`, proposed answers like `Grade the claim: 15 + 17 = 31`, and 24-hour clock sums like `14:35 plus 50 minutes` can be answered without waking the selected language model. This also works offline. Clock sums wrap at midnight; they do not schedule anything. The calculator accepts digits and a limited English grammar, not general word problems, dates or time zones. Unsupported questions still go to the selected model and can be wrong. Screen excerpts never trigger this shortcut.
+
 ## Finding older notes
 
 Try `recall yesterday`, `recall Atlas two days ago`, `recall last week`, or `recall Atlas last month`. Put dates last. These match local calendar periods, not rolling 24-hour windows. “Six months ago” still uses the approximate anniversary window.

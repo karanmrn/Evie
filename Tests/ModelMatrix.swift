@@ -9,6 +9,7 @@ import SwiftUI
     let prompt: String
     let expected: String
     let answer: String
+    let route: String
     let firstMS: Int?
     let totalMS: Int
   }
@@ -142,8 +143,8 @@ import SwiftUI
         let start = ContinuousClock.now
         func elapsed() -> Int { Int((start.duration(to: .now) / .milliseconds(1)).rounded()) }
         c.submit(prompt, useCalculator: routed)
-        let calculated = routed && c.job == nil && localCalculation(prompt) != nil
-        var first: Int? = calculated ? elapsed() : nil
+        let immediate = c.job == nil
+        var first: Int? = immediate ? elapsed() : nil
         let sub = c.$reply.dropFirst().sink { text in
           if first == nil && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             first = elapsed()
@@ -154,7 +155,7 @@ import SwiftUI
         let trial = Trial(
           model: routed ? "Evie + " + model : model, round: round, id: id, prompt: prompt,
           expected: expected, answer: c.reply,
-          firstMS: first, totalMS: elapsed())
+          route: immediate ? "local" : "provider", firstMS: first, totalMS: elapsed())
         print(String(decoding: try JSONEncoder().encode(trial), as: UTF8.self))
       }
     }
