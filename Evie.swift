@@ -730,7 +730,9 @@ import SwiftUI
       reply = Checkpoint.resume(String(line.dropFirst(6)), notes: notes)
       return
     }
-    if !isolated && (lower.hasPrefix("remember ") || lower.hasPrefix("checkpoint ")) {
+    if !isolated && !reviewingSpeech
+      && (lower.hasPrefix("remember ") || lower.hasPrefix("checkpoint "))
+    {
       if spoken {
         input = line
         review = true
