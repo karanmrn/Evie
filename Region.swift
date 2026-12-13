@@ -85,6 +85,25 @@ import Vision
     throw Failure.capture
   }
 
+  static func highlight(_ box: CGRect, in size: CGSize) -> CGRect {
+    CGRect(
+      x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width,
+      height: box.height * size.height)
+  }
+  static func locate(_ query: String, in data: Data) async throws -> [CGRect] {
+    guard !query.isEmpty else { return [] }
+    var request = RecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    let lines = try await request.perform(on: data)
+    try Task.checkCancellation()
+    return lines.compactMap { line in
+      guard let best = line.topCandidates(1).first,
+        best.string.localizedCaseInsensitiveContains(query)
+      else { return nil }
+      return line.boundingBox.cgRect
+    }
+  }
+
   static func recognize(_ image: URL) async throws -> String {
     var request = RecognizeTextRequest()
     request.recognitionLevel = .accurate

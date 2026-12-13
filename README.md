@@ -81,6 +81,12 @@ Inspect the preview, including the full size view, and type a question or choose
 
 The original region is captured to a private temporary directory with best-effort cleanup. Evie re-renders just pixels in sRGB, limited to 1,440 pixels on the longer edge and 4 MiB. It does not watch the screen in the background or save the image or answer to the chat archive. For a manual smoke test with only synthetic shapes and a loaded Gemma model, see `Tests/VisionProbe.swift`.
 
+## Find in chat and in selected images
+
+From the clock menu, choose **Find in chat** while idle with a typed LM Studio conversation open. Search covers only its last 30 completed pairs, including an explicitly reopened saved thread. It does not open other archives. Case-insensitive phrase matches appear newest first. For one to four words, local English word vectors (if available) can suggest up to five related turns using the first 1,200 characters per pair. Date words are literal. Queries are limited to 256 UTF-8 bytes, not saved or added to model context.
+
+In **Ask about a region**, select a region yourself and enter text in **Find text locally** (128 UTF-8 bytes). On-device Vision highlights matching lines in the preview, including at full size. It cannot click or inspect another window. OCR may miss text. Highlights do not redact anything: **Send image once** sends the original prepared pixels and question without the search term or overlays. No model request is needed to find text.
+
 ## Control Centre
 
 Use the sliders icon to open Models, Voice or Privacy. Choose a typed reply style or an installed English voice without a command. **Find LM Studio models** can point out the smallest loaded model reporting a positive file size at most half of physical memory. This is a snapshot from the local server, not a free-memory measurement, quality ranking or promise that loading will succeed. Evie never changes models based on that suggestion. Selecting a model manually stops active work.

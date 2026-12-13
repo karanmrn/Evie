@@ -421,9 +421,13 @@ struct ExactIndex {
 // Distance must be deterministic for the duration of a search.
 func relatedNotes(
   _ query: String, _ notes: [Note], now: Date = Date(), calendar: Calendar = .current,
-  distance: (String, String) -> Double
+  literal: Bool = false, distance: (String, String) -> Double
 ) -> [UUID] {
-  guard !Task.isCancelled, let parsed = parseRecallQuery(query, now: now, calendar: calendar),
+  let request =
+    literal
+    ? RecallQuery(terms: recallWords(query), window: nil)
+    : parseRecallQuery(query, now: now, calendar: calendar)
+  guard !Task.isCancelled, let parsed = request,
     (1...4).contains(parsed.terms.count)
   else { return [] }
   let keys = Set(parsed.terms)

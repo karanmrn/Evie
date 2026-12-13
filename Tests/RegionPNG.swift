@@ -29,6 +29,9 @@ import ImageIO
   }
 
   static func main() async throws {
+    let mark = Region.highlight(
+      CGRect(x: 0.25, y: 0.75, width: 0.5, height: 0.125), in: CGSize(width: 400, height: 160))
+    precondition(mark == CGRect(x: 100, y: 20, width: 200, height: 20))
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
     defer { try? FileManager.default.removeItem(at: url) }
     let marker = Data("synthetic-marker".utf8)
