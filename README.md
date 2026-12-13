@@ -34,6 +34,10 @@ Use synthetic examples only in this preview. Start with typing; do not enable th
 
 Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
 
+## Voice preparation
+
+After you start Talk with spoken replies enabled and local speech access succeeds, Evie prepares the speech engine once per app process. It renders the fixed word “Ready” into discarded buffers, not the speaker. It uses no microphone samples or personal text. This does not run when starting Dictate or starting with spoken replies muted.
+
 ## Question timing
 
 In **Ask now** and armed follow-ups, a partial question of at least five words can settle after 525 ms without transcription changes if the mic also measured speech ending and at least 500 ms of quiet. Short phrases, suspected unfinished endings, ordinary wake listening and sustained noise keep the longer timing. A final Apple result can still end a turn immediately. If you pause mid-sentence, set **Extra end-of-speech pause** above zero to disable this shortcut and extend the usual timer. Dictate still waits for review.
