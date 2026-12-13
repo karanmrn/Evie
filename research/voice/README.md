@@ -14,6 +14,24 @@ Recognized, addressed speech can appear before the turn is committed. No ordinar
 
 LM Studio SSE and Ollama NDJSON expose only message content. Publish the first available text, coalesce subsequent local server UI updates to about 25 Hz, and use Apple's cumulative snapshots as replacements. Speech still starts only on completion. Avoid redraws of unchanged wave geometry.
 
+## Reproduce client timing
+
+The [macOS and tracing index](https://github.com/morluto/awesome-reverse-engineering/tree/56d68984de8cea8c94595bee66c99775a08ce380) is a tool directory, not evidence about voice engines. For Evie's own code we can time the publishing boundary directly without instrumenting third-party processes. Start a local LM Studio server with an installed model, then run:
+
+```sh
+mkdir -p .build
+swiftc Ollama.swift LMStudio.swift Tests/FirstText.swift -o .build/first-text
+.build/first-text google/gemma-4-e4b
+```
+
+This sends a fixed synthetic prompt. The probe reports client callback timing, not pixels or audio. Compare like-for-like warm and cold samples separately.
+
+## Learning from corrections (proposal only)
+
+[Reef](https://github.com/Human-Agent-Society/reef/tree/db3c6924941c6aaa6d436a0e250e7d21fdf635eb) separates serving, feedback, candidate updates and evaluation. Its [ReasoningBank recipe](https://github.com/Human-Agent-Society/reef/blob/db3c6924941c6aaa6d436a0e250e7d21fdf635eb/recipes/reasoning_bank/README.md#L37-L50) turns lessons into reusable skills. The [example policy](https://github.com/Human-Agent-Society/reef/blob/db3c6924941c6aaa6d436a0e250e7d21fdf635eb/recipes/reasoning_bank/README.md#L77) accepts every valid tree. Do not use that default for personal behavior.
+
+For example, after an explicit “you cut me off”, offer a reversible longer pause preference. Replay candidate timing over synthetic pause patterns and held-out false wakes. Reject any new unintended dispatch, clipped turn or stale response after Stop. Compare response latency and ask before activation. Keep the previous setting for undo. A learned preference must never enable a permission, run code or modify safety rules. Do not collect calls, ambient audio or personal notes for training. No Reef runtime added.
+
 ## Evidence and limits
 
 On one warm local Gemma 4 E4B run with the prompt “Explain how rain forms in eight numbered steps of about 15 words each.”, the old client returned after 2.17 s. A SwiftUI companion observer on the new build saw four characters at 0.20 s, 41 text updates and completion at 2.06 s. Native offscreen panels captured at 500 ms illustrate the change. Stop during generation did not overwrite the paused state. Apple returned multiple snapshots. Ollama has parser coverage only. These measurements exclude microphone input, cold start and display scanout.
