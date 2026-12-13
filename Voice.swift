@@ -138,17 +138,27 @@ final class WakeSpeechStream: NSObject, SNResultsObserving, @unchecked Sendable 
 }
 
 @MainActor struct VoiceChoice {
+  var identifier: String? {
+    didSet { cached = nil }
+  }
+
   private var cached: (voice: AVSpeechSynthesisVoice?, expiry: ContinuousClock.Instant)?
+
+  nonisolated static func isEnglish(_ voice: AVSpeechSynthesisVoice) -> Bool {
+    voice.language.hasPrefix("en-") && !voice.voiceTraits.contains(.isPersonalVoice)
+  }
 
   mutating func selected(
     at now: ContinuousClock.Instant = .now,
     available: () -> [AVSpeechSynthesisVoice] = { AVSpeechSynthesisVoice.speechVoices() }
   ) -> AVSpeechSynthesisVoice? {
     if let cached, now < cached.expiry { return cached.voice }
-    let voices = available().filter { $0.gender == .female && $0.language.hasPrefix("en-") }
+    let voices = available().filter(Self.isEnglish)
+    let female = voices.filter { $0.gender == .female }
     let selected =
-      voices.first { $0.name == "Samantha" && $0.language == "en-US" }
-      ?? voices.first { $0.language == "en-US" } ?? voices.first
+      voices.first { $0.identifier == identifier }
+      ?? female.first { $0.name == "Samantha" && $0.language == "en-US" }
+      ?? female.first { $0.language == "en-US" } ?? female.first
     cached = (selected, now.advanced(by: .seconds(60)))
     return selected
   }
@@ -199,6 +209,7 @@ enum VoiceTrial: String, CaseIterable {
     onPlaybackFinished: ((Bool) -> Void)? = nil
   ) {
     self.defaults = defaults
+    choice.identifier = defaults.string(forKey: "speechVoiceIdentifier")
     preferHey = defaults.bool(forKey: "preferHey")
     self.writeSpeech = writeSpeech
     self.onPlaybackFinished = onPlaybackFinished
@@ -733,6 +744,47 @@ enum VoiceTrial: String, CaseIterable {
     listen(armed: command == "")
     guard generation == token + 1, enabled, let command, !command.isEmpty else { return }
     handler?(command)
+  }
+
+  func voiceCommand(_ line: String, typed: Bool) -> String? {
+    guard typed else { return nil }
+    let words = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+    let list = line.lowercased() == "voices"
+    guard list || words.first?.lowercased() == "voice" else { return nil }
+    let name = words.count == 2 ? words[1].trimmingCharacters(in: .whitespacesAndNewlines) : ""
+    guard list || !name.isEmpty else { return "Type voices, voice <name>, or voice default." }
+
+    let selection: AVSpeechSynthesisVoice?
+    if name.lowercased() == "default" {
+      selection = nil
+    } else {
+      let voices = AVSpeechSynthesisVoice.speechVoices().filter(VoiceChoice.isEnglish)
+        .sorted { $0.quality.rawValue > $1.quality.rawValue }
+      func label(_ voice: AVSpeechSynthesisVoice) -> String {
+        "\(voice.name) (\(voice.language))"
+      }
+      let labels = Set(voices.map(label))
+      if list {
+        guard !labels.isEmpty else { return "No English voices installed." }
+        return "Type voice <name> or voice default.\n" + labels.sorted().joined(separator: "\n")
+      }
+      let matches = voices.filter {
+        $0.name.caseInsensitiveCompare(name) == .orderedSame
+          || label($0).caseInsensitiveCompare(name) == .orderedSame
+      }
+      guard let match = matches.first else {
+        return "Voice not found. Type voices to list installed English voices."
+      }
+      guard Set(matches.map(label)).count == 1 else {
+        return "Include the locale: voice " + label(match)
+      }
+      selection = match
+    }
+    choice.identifier = selection?.identifier
+    defaults.set(choice.identifier, forKey: "speechVoiceIdentifier")
+    preparedSpeech = false
+    if let selection { return "Voice: \(selection.name) (\(selection.language))" }
+    return "Default voice restored (Samantha when available)."
   }
 
   func utterance(_ text: String) -> AVSpeechUtterance {

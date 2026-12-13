@@ -56,6 +56,7 @@ import os
       }
     }
     precondition(selections == 2)
+    checkVoiceCommands(store)
     let normal = voice.utterance("Normal")
     precondition(normal.rate == AVSpeechUtteranceDefaultSpeechRate)
     voice.speed = 0.75
@@ -104,6 +105,58 @@ import os
     await checkPlayback(store)
     try await checkWakeSpeechDiagnostic()
     print("PASS: speech rate, pause timing, persistence, synthetic playback and wake diagnostic")
+  }
+
+  @MainActor private static func checkVoiceCommands(_ store: UserDefaults) {
+    var rendered: [String?] = []
+    let output = Voice(
+      defaults: store, writeSpeech: { line, _ in rendered.append(line.voice?.identifier) })
+    let fallback = output.utterance("Default").voice?.identifier
+    let listing = output.voiceCommand("VOICES", typed: true)!
+    precondition(output.voiceCommand("voices", typed: false) == nil)
+    precondition(output.voiceCommand("voiceover", typed: true) == nil)
+    let installed = AVSpeechSynthesisVoice.speechVoices().filter {
+      !$0.voiceTraits.contains(.isPersonalVoice) && $0.language.hasPrefix("en-")
+    }
+    var missing = VoiceChoice()
+    missing.identifier = "uninstalled-voice"
+    precondition(missing.selected(available: { installed })?.identifier == fallback)
+    if installed.contains(where: { $0.name == "Samantha" && $0.language == "en-US" }) {
+      precondition(output.utterance("Fallback").voice?.name == "Samantha")
+    }
+    for item in installed {
+      precondition(listing.contains("\(item.name) (\(item.language))"))
+    }
+    if let item = installed.first(where: { $0.identifier != fallback && $0.name != "Samantha" }) {
+      let command = "voice \(item.name.lowercased()) (\(item.language))"
+      precondition(output.voiceCommand(command, typed: false) == nil)
+      precondition(output.utterance("Still default").voice?.identifier == fallback)
+      let sameName = installed.filter { $0.name.caseInsensitiveCompare(item.name) == .orderedSame }
+      if Set(sameName.map(\.language)).count == 1 {
+        precondition(output.voiceCommand("voice " + item.name, typed: true) != nil)
+        precondition(output.utterance("By name").voice?.name == item.name)
+      }
+      precondition(output.voiceCommand(command, typed: true) != nil)
+      let selected = output.utterance("Changed").voice!
+      precondition(selected.name == item.name && selected.language == item.language)
+      precondition(output.voiceCommand("voice default", typed: false) == nil)
+      precondition(output.voiceCommand("voice nonexistent-xyz", typed: true) != nil)
+      precondition(
+        Voice(defaults: store).utterance("Restored").voice?.identifier == selected.identifier)
+      output.enabled = true
+      output.shouldAcknowledge = { true }
+      output.prepareSpeechIfNeeded(draft: false)
+      output.enabled = false
+      output.speak("Preview")
+      output.stop()
+      let reply = output.prepareReply()
+      output.updateReply(reply, text: "First answer. Next", final: false, spoken: true)
+      output.cancelReply()
+      precondition(rendered == Array(repeating: selected.identifier, count: 3))
+    }
+    precondition(output.voiceCommand("voice default", typed: true) != nil)
+    precondition(output.utterance("Reset").voice?.identifier == fallback)
+    precondition(Voice(defaults: store).utterance("Restored default").voice?.identifier == fallback)
   }
 
   @MainActor private static func checkPlayback(_ store: UserDefaults) async {

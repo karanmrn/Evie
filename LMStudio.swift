@@ -147,7 +147,7 @@ enum LMStudio {
   }
 
   static func ask(
-    _ line: String, model: String, typed: Bool = false,
+    _ line: String, model: String, typed: Bool = false, instruction: String? = nil,
     onText: @MainActor (String) -> Void = { _ in }
   )
     async throws -> String
@@ -157,15 +157,23 @@ enum LMStudio {
       throw Problem.missing
     }
     try Task.checkCancellation()
-    let request = try chatRequest(
+    let request = try textRequest(
+      line, model: model, reasoning: entry.reasoning, typed: typed, instruction: instruction)
+    return try await stream(request, onText: onText)
+  }
+
+  static func textRequest(
+    _ line: String, model: String, reasoning: String?, typed: Bool, instruction: String?
+  ) throws -> URLRequest {
+    try chatRequest(
       Prompt(
-        model: model, input: line, reasoning: entry.reasoning,
+        model: model, input: line, reasoning: reasoning,
         maxOutputTokens: typed ? 1536 : 512,
         systemPrompt: typed
           ? "You are Evie, a personal assistant. Answer naturally and directly, matching the detail requested. Use conversation context when relevant. Do not claim access to screens, files, memories or tools not provided."
+            + (instruction.map { " " + $0 } ?? "")
           : "You are Evie. Reply briefly in plain spoken language. You do not have direct screen, file or tool access."
       ))
-    return try await stream(request, onText: onText)
   }
 
   private static func chatRequest<Input>(_ prompt: Prompt<Input>) throws -> URLRequest {

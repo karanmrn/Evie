@@ -66,7 +66,55 @@ import Foundation
     print("PASS: vision bounds, capability gate and isolated native request")
   }
 
+  static func styles() throws {
+    let suite = "EvieStyleTests.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    precondition(ResponseStyle.load(defaults) == .natural)
+    precondition(ResponseStyle.command("style", defaults) == "Response style: natural.")
+    precondition(ResponseStyle.command("style this paragraph", defaults) == nil)
+    precondition(ResponseStyle.command("style brief please", defaults) == nil)
+    precondition(ResponseStyle.command("STYLE  BRIEF", defaults) == "Response style: brief.")
+    precondition(ResponseStyle.load(UserDefaults(suiteName: suite)!) == .brief)
+    precondition(ResponseStyle.command("style", defaults) == "Response style: brief.")
+    precondition(ResponseStyle.forTurn(defaults, spoken: false, privateTurn: false) == .brief)
+    precondition(ResponseStyle.forTurn(defaults, spoken: true, privateTurn: false) == nil)
+    // Both dictated drafts and isolated screen explanations are private turns.
+    precondition(ResponseStyle.forTurn(defaults, spoken: false, privateTurn: true) == nil)
+    precondition(ResponseStyle.forTurn(defaults, spoken: true, privateTurn: true) == nil)
+    for style in [ResponseStyle.brief, .detailed, .natural] {
+      _ = ResponseStyle.command("style " + style.rawValue, defaults)
+      precondition(ResponseStyle.load(defaults) == style)
+      let instruction = style.instruction
+      precondition((instruction == nil) == (style == .natural))
+      let request = try LMStudio.textRequest(
+        "question", model: "test", reasoning: nil,
+        typed: true, instruction: instruction)
+      let lm = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+      precondition(lm["input"] as? String == "question")
+      precondition(lm["max_output_tokens"] as? Int == 1536)
+      let data = try JSONEncoder().encode(
+        Ollama.Generation(model: "test", prompt: "question", system: instruction))
+      let ollama = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+      precondition(ollama["prompt"] as? String == "question")
+      precondition(ollama["system"] as? String == instruction)
+      if let instruction {
+        precondition((lm["system_prompt"] as! String).contains(instruction))
+        precondition(style.appleInstructions.contains(instruction))
+        let spoken = try LMStudio.textRequest(
+          "question", model: "test", reasoning: nil,
+          typed: false, instruction: instruction)
+        let body = try JSONSerialization.jsonObject(with: spoken.httpBody!) as! [String: Any]
+        precondition(!(body["system_prompt"] as! String).contains(instruction))
+        precondition(body["max_output_tokens"] as? Int == 512)
+      }
+    }
+  }
+
   static func main() async throws {
+    try styles()
+    print(
+      "PASS: typed style commands, persistence, private-turn exclusions and provider instructions")
     try vision()
     let sample =
       #"{"models":[{"type":"embedding","key":"embed"},{"type":"llm","key":"gemma","capabilities":{"reasoning":{"allowed_options":["off","on"]}}}]}"#
