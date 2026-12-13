@@ -214,7 +214,7 @@ struct Panel: View {
       }.buttonStyle(.plain).foregroundStyle(.primary)
       if voice.wakeCheck != nil {
         HStack {
-          Text("Local check · No questions sent")
+          Text("Local check · No questions sent").padding(.vertical, 2)
           Spacer()
           Button("End check") { voice.endCheck() }.buttonStyle(.plain).foregroundStyle(peach)
         }
