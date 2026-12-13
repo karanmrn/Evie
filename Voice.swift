@@ -29,6 +29,8 @@ import Speech
   private var authorized = false
   private var followUpInProgress = false
   private var installed = false
+  var shouldAcknowledge: () -> Bool = { false }
+  private var resumeArmed = false
   var receive: ((String) -> Void)?
 
   func stop(_ message: String = "Mic off") {
@@ -46,6 +48,7 @@ import Speech
     player = nil
     playback = nil
     pending = 0
+    resumeArmed = false
     synthesisEnded = false
     level = 0
     timer?.cancel()
@@ -157,6 +160,10 @@ import Speech
 
   private func finishTurn(_ command: String?, token: Int) {
     guard generation == token, enabled else { return }
+    if command == "", shouldAcknowledge() {
+      speak("I'm here.", armAfter: true)
+      return
+    }
     listen(armed: command == "")
     guard generation == token + 1, enabled, let command, !command.isEmpty else { return }
     receive?(command)
@@ -174,8 +181,9 @@ import Speech
     return line
   }
 
-  func speak(_ text: String) {
+  func speak(_ text: String, armAfter: Bool = false) {
     pause()
+    resumeArmed = armAfter
     // A cancelled permission request must not turn into a restart after playback.
     if !authorized { enabled = false }
     state = "Speaking · mic paused"
@@ -252,7 +260,7 @@ import Speech
 
   private func finishSpeech() {
     if enabled, authorized {
-      listen()
+      listen(armed: resumeArmed)
     } else {
       stop()
     }
