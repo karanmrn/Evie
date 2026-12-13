@@ -34,7 +34,7 @@ struct SentenceQueue {
   }
 }
 
-struct Note: Identifiable {
+struct Note: Identifiable, Equatable {
   let id: UUID
   let date: Date
   let app: String?
@@ -87,26 +87,63 @@ func search(_ query: String, _ notes: [Note]) -> [Note] {
   search(query, notes, now: Date())
 }
 
-func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .current) -> [Note] {
+/// Shared lexical/semantic recall constraints. `window` includes its start, not its end.
+struct RecallQuery {
+  let terms: [String]
+  let window: Range<Date>?
+}
+
+private func recallWords(_ text: String) -> [String] {
+  text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+}
+
+/// Pure parser; callers supply the clock and calendar. Nil means an invalid date constraint.
+/// Relative date phrases are recognized at the end of the query, ignoring punctuation.
+func parseRecallQuery(_ query: String, now: Date, calendar: Calendar = .current) -> RecallQuery? {
   let stop = Set(
     "what did we decide about the a for and why was our on do you remember recall".split(
       separator: " "
     ).map(String.init))
-  func words(_ text: String) -> [String] {
-    text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
-  }
-
-  var terms = words(query)
+  var terms = recallWords(query)
   var window: Range<Date>?
-  if terms.count >= 3, terms.last == "ago", ["month", "months"].contains(terms[terms.count - 2]) {
+  let numbers = recallWords("zero one two three four five six seven eight nine ten eleven twelve")
+  func period(_ component: Calendar.Component, offset: Int) -> Range<Date>? {
+    guard let target = calendar.date(byAdding: component, value: offset, to: now),
+      let interval = calendar.dateInterval(of: component, for: target)
+    else { return nil }
+    return interval.start..<interval.end
+  }
+  if let last = terms.last, ["today", "yesterday"].contains(last) {
+    guard let exact = period(.day, offset: last == "today" ? 0 : -1) else { return nil }
+    window = exact
+    terms.removeLast()
+  } else if terms.count >= 2, terms[terms.count - 2] == "last",
+    let last = terms.last, ["week", "month"].contains(last)
+  {
+    // Calendar weeks respect firstWeekday and minimumDaysInFirstWeek.
+    guard let exact = period(last == "week" ? .weekOfYear : .month, offset: -1)
+    else { return nil }
+    window = exact
+    terms.removeLast(2)
+  } else if terms.count >= 3, terms.last == "ago",
+    ["day", "days"].contains(terms[terms.count - 2])
+  {
     let count = terms[terms.count - 3]
-    let numbers = words("zero one two three four five six seven eight nine ten eleven twelve")
+    guard let days = Int(count) ?? numbers.firstIndex(of: count), (0...365000).contains(days),
+      let exact = period(.day, offset: -days)
+    else { return nil }
+    window = exact
+    terms.removeLast(3)
+  } else if terms.count >= 3, terms.last == "ago",
+    ["month", "months"].contains(terms[terms.count - 2])
+  {
+    let count = terms[terms.count - 3]
     // Center on the calendar anniversary (e.g. August 31 -> February 29), not 30-day months.
     guard let months = Int(count) ?? numbers.firstIndex(of: count), (1...1200).contains(months),
       let target = calendar.date(byAdding: .month, value: -months, to: now),
       let start = calendar.date(byAdding: .day, value: -15, to: calendar.startOfDay(for: target)),
       let end = calendar.date(byAdding: .day, value: 16, to: calendar.startOfDay(for: target))
-    else { return [] }
+    else { return nil }
     window = start..<end
     terms.removeLast(3)
     if let modifier = terms.last, ["around", "roughly", "approximately"].contains(modifier) {
@@ -114,11 +151,49 @@ func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .c
     }
   }
 
-  let keys = Set(terms).subtracting(stop)
+  return RecallQuery(terms: terms.filter { !stop.contains($0) }, window: window)
+}
+
+func search(_ query: String, _ notes: [Note], now: Date, calendar: Calendar = .current) -> [Note] {
+  guard let parsed = parseRecallQuery(query, now: now, calendar: calendar) else { return [] }
+  let keys = Set(parsed.terms)
   return notes.filter { note in
-    if let window, !window.contains(note.date) { return false }
-    return keys.isEmpty || keys.isSubset(of: words(note.text))
+    if let window = parsed.window, !window.contains(note.date) { return false }
+    return keys.isEmpty || keys.isSubset(of: recallWords(note.text))
   }.sorted { $0.date > $1.date }
+}
+// Suggestions only: exact search, app hints and model context never use these IDs.
+func relatedNotes(
+  _ query: String, _ notes: [Note], now: Date = Date(), calendar: Calendar = .current,
+  distance: (String, String) -> Double
+) -> [UUID] {
+  guard let parsed = parseRecallQuery(query, now: now, calendar: calendar),
+    (1...4).contains(parsed.terms.count)
+  else { return [] }
+  let keys = Set(parsed.terms)
+  var scores: [(UUID, Double)] = []
+  for note in notes.lazy.filter({ parsed.window?.contains($0.date) ?? true }).prefix(250) {
+    if Task.isCancelled { return [] }
+    let words = Set(recallWords(String(note.text.prefix(1200))))
+    let missing = keys.subtracting(words)
+    guard !missing.isEmpty else { continue }
+    if note.text.count > 1200 && keys.isSubset(of: recallWords(note.text)) { continue }
+    var worst = 0.0
+    for key in missing {
+      guard key.count >= 3, key.allSatisfy(\.isLetter) else {
+        worst = .infinity
+        break
+      }
+      var best = Double.infinity
+      for word in words where word.count >= 3 && word.allSatisfy(\.isLetter) {
+        best = min(best, distance(key, word))
+      }
+      worst = max(worst, best)
+      if worst > 0.96 { break }
+    }
+    if worst <= 0.96 { scores.append((note.id, worst)) }
+  }
+  return scores.sorted { $0.1 < $1.1 }.prefix(5).map(\.0)
 }
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
   notes.first { $0.app == app && now.timeIntervalSince($0.date) >= 90 * 86400 }

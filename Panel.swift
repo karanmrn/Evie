@@ -1,5 +1,58 @@
 import FoundationModels
+import NaturalLanguage
 import SwiftUI
+
+private struct RelatedRequest: Equatable {
+  let query: String
+  let notes: [Note]
+}
+
+private actor RelatedIndex {
+  static let shared = RelatedIndex()
+  private lazy var embedding = NLEmbedding.wordEmbedding(for: .english)
+  func results(_ request: RelatedRequest) -> [UUID]? {
+    guard !Task.isCancelled, let embedding else { return nil }
+    return relatedNotes(request.query, request.notes) { key, word in
+      guard embedding.contains(key), embedding.contains(word) else { return .infinity }
+      return embedding.distance(between: key, and: word)
+    }
+  }
+}
+
+private struct RelatedResults: View {
+  let request: RelatedRequest
+  let open: (Note) -> Void
+  @State private var result: (RelatedRequest, [UUID]?)?
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      if !request.query.isEmpty && !request.notes.isEmpty && result?.0 != request {
+        Text("Checking related notes…").foregroundStyle(.secondary)
+      }
+      if let result, result.0 == request {
+        if let ids = result.1 {
+          if !ids.isEmpty {
+            Text("Possibly related").font(.headline).foregroundStyle(peach)
+            ForEach(ids, id: \.self) { id in
+              if let note = request.notes.first(where: { $0.id == id }) {
+                Button(note.date.formatted()) { open(note) }.buttonStyle(.link)
+                Text(note.text).textSelection(.enabled)
+                Divider()
+              }
+            }
+          }
+        } else {
+          Text("Related search unavailable. Exact search still works.").foregroundStyle(.secondary)
+        }
+      }
+    }.task(id: request) {
+      result = nil
+      guard !request.query.isEmpty, !request.notes.isEmpty else { return }
+      do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+      let ids = await RelatedIndex.shared.results(request)
+      if !Task.isCancelled { result = (request, ids) }
+    }
+  }
+}
 
 private let peach = Color(red: 1, green: 0.72, blue: 0.58)
 private let dusk = Color(red: 0.09, green: 0.075, blue: 0.13)
@@ -349,6 +402,9 @@ struct Panel: View {
                   }
                   Text(n.text).textSelection(.enabled)
                   Divider()
+                }
+                RelatedResults(request: RelatedRequest(query: c.topic, notes: c.notes)) { note in
+                  NSWorkspace.shared.open(c.vault.path(note.id))
                 }
                 if c.notes.isEmpty {
                   Text("Try: remember Atlas uses SQLite for offline search").foregroundStyle(

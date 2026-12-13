@@ -34,6 +34,12 @@ Use synthetic examples only in this preview. Start with typing; do not enable th
 
 Notes are plaintext in `~/Library/Application Support/Evie/Notes/`, outside the repository. Keep generated headers intact. Delete removes the local note permanently; there is no backup or cross-device deletion. Other users of the same unlocked session are not prevented from accessing the notes.
 
+## Finding older notes
+
+Try `recall yesterday`, `recall Atlas two days ago`, `recall last week`, or `recall Atlas last month`. Put dates last. These match local calendar periods, not rolling 24-hour windows. “Six months ago” still uses the approximate anniversary window.
+
+Exact matches come first. In the open Notes view, **Possibly related** shows up to five suggestions using Apple's local English word vectors when available. For example, “car” may find “automobile”. This is approximate word matching, not factual verification. It looks at the first 1,200 characters of up to 250 recent notes in the requested period for queries of up to four meaningful terms. Suggestions are never sent to a model, spoken or used for reminders. No persistent vector database.
+
 ## Limitations
 
 - Recall uses case-insensitive word matching, not semantic search. It is not a guarantee of relevance or current validity.
