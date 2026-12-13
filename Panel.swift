@@ -57,6 +57,7 @@ struct Panel: View {
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
           .secondary)
         Button {
+          if voice.dictating { voice.stop() }
           voice.endCheck()
           c.setup.toggle()
         } label: {
@@ -285,6 +286,7 @@ struct Panel: View {
     ).preferredColorScheme(.dark).environment(\.colorScheme, .dark).tint(peach).onAppear {
       c.refresh()
     }.onDisappear {
+      if voice.dictating { voice.stop() }
       voice.endCheck()
       c.revealed = false
       if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
