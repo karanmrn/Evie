@@ -84,6 +84,7 @@ import Speech
   private var authorized = false
   private var followUpInProgress = false
   private var previousGreeting = false
+  private var focusHey = false
   private var installed = false
   var shouldAcknowledge: () -> Bool = { false }
   private var resumeArmed = false
@@ -125,6 +126,7 @@ import Speech
     endCheck()
     replyID = nil
     followUp = false
+    focusHey = false
     authorized = false
     enabled = false
     state = message
@@ -197,7 +199,7 @@ import Speech
     // Short query bias for the greeting, normal dictation for a follow-up.
     if !armed { request.taskHint = .search }
     request.shouldReportPartialResults = true
-    request.contextualStrings = ["Evie", "Hey Evie", "Hey Evie how are you", "Okay Evie"]
+    if !armed { request.contextualStrings = wakeHints(focused: focusHey) }
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
     guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -231,7 +233,15 @@ import Speech
           let match = wakeCommand(transcripts, previousGreeting: self.previousGreeting)
           self.previousGreeting = match == ""
           if self.wakeCheck != nil, let first = transcripts.first, !first.isEmpty {
-            self.wakeCheck = (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
+            if addressedToSiri(first) {
+              // Only adapt during an explicit test. Never reinterpret this turn.
+              self.focusHey = true
+              self.wakeCheck =
+                "Apple heard Siri. Next try focuses on “Hey Evie”. Or say “Hello Evie”."
+            } else {
+              self.wakeCheck =
+                (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
+            }
           }
           self.updateTurn(
             result.bestTranscription.formattedString, match: match, final: result.isFinal,
@@ -256,7 +266,7 @@ import Speech
       followUpInProgress = acceptsFollowUp
     }
     if phrase.isEmpty, turn == nil, !final { return }
-    let command = phrase.isEmpty ? nil : match ?? (followUpInProgress ? phrase : nil)
+    let command = voiceTurn(phrase, match: match, armed: followUpInProgress)
     // Show revisions immediately, but never surface passive room transcription.
     let preview = wakeCheck == nil ? String((command ?? "").suffix(100)) : ""
     if caption != preview { caption = preview }

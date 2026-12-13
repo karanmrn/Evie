@@ -22,7 +22,8 @@ struct WakeReplay {
       let request = SFSpeechAudioBufferRecognitionRequest()
       request.requiresOnDeviceRecognition = true
       request.taskHint = .search
-      request.contextualStrings = ["Evie", "Hey Evie", "Hey Evie how are you", "Okay Evie"]
+      request.contextualStrings = wakeHints(
+        focused: ProcessInfo.processInfo.environment["FOCUS_HEY"] == "1")
       request.shouldReportPartialResults = true
       var finalMatch: Bool?
       var previous = false

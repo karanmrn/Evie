@@ -1,0 +1,42 @@
+# Open dictation: activation, recognition accuracy, and noise
+
+## Scope and method
+
+Read-only review of public GitHub source through `gh-axi`; no application was built or run, no microphone or recordings were used, and no accuracy/noise benchmarks were performed. Source links are pinned to repository commits, not asserted to match any released binary. The OpenWhispr and OpenSuperWhisper snapshots were fetched during this review. Handy and VoiceInk references use the pinned snapshots already documented in [`local.md`](local.md).
+
+## Findings
+
+### OpenWhispr — explicit tap/hold choice; dictionary bias and opt-in VAD
+
+Reviewed `OpenWhispr/openwhispr@670edcd694dda32031ff0cc8749d41564d1d1f36` (main). The UI's [`ActivationModeSelector`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/src/components/ui/ActivationModeSelector.tsx) exposes `tap` and `push` (hold) modes. [`HotkeysSection`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/src/components/settings/HotkeysSection.tsx) connects that choice to the dictation hotkey setting. This is an explicit activation control rather than evidence that the microphone is continuously transcribing. Platform registration and fallback behavior vary; source inspection does not establish a user's effective shortcut on their machine.
+
+The local Whisper path has a [`custom dictionary prompt builder and echo recovery`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/src/helpers/localWhisperDictionary.js). It tiers/deduplicates terms and retries when output appears to echo the prompt; the source sets a minimum unique-word gain of two for accepting recovery. The [`VAD config`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/src/helpers/whisperVadConfig.js) makes Silero VAD opt-in for dictation. Its comment describes a failure mode: on pause-heavy dictation, VAD can strip speech, leaving near-silence seeded with dictionary terms and causing prompt words to replace the transcript. Notes and meetings have separate defaults. These are source-level safeguards and rationale, not measured accuracy improvements.
+
+The repository contains a [`meeting AEC helper`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/native/meeting-aec-helper/src/aec_processor.cc); acoustic echo cancellation for a meeting path is not proof of dictation denoising. I found no clear evidence in reviewed dictation files of a dedicated noise-removal stage. Treat noise robustness as unverified, not as an absent feature across the entire project.
+
+Repository [`LICENSE`](https://github.com/OpenWhispr/openwhispr/blob/670edcd694dda32031ff0cc8749d41564d1d1f36/LICENSE) is MIT. Model, dependency, and bundled-asset terms are separate.
+
+### OpenSuperWhisper — push-to-talk and a stop-tail guard; regression tests
+
+Reviewed `Starmel/OpenSuperWhisper@c8e6fe79d6851078940f459ab7dbc8ee39e2a97d` (develop). Its [`README`](https://github.com/Starmel/OpenSuperWhisper/blob/c8e6fe79d6851078940f459ab7dbc8ee39e2a97d/Readme.md) documents configurable keyboard, modifier-only, or mouse triggers and hold-to-record. [`ShortcutManager`](https://github.com/Starmel/OpenSuperWhisper/blob/c8e6fe79d6851078940f459ab7dbc8ee39e2a97d/OpenSuperWhisper/ShortcutManager.swift) registers key-down/up callbacks and uses a 300 ms hold threshold. [`AudioRecorder`](https://github.com/Starmel/OpenSuperWhisper/blob/c8e6fe79d6851078940f459ab7dbc8ee39e2a97d/OpenSuperWhisper/AudioRecorder.swift) retains a 250 ms stop tail to reduce clipping the final word, and sets a one-second minimum recording duration. A tail is a boundary trade-off, not a universal guarantee against clipped speech.
+
+The [`Whisper Turbo regression test`](https://github.com/Starmel/OpenSuperWhisper/blob/c8e6fe79d6851078940f459ab7dbc8ee39e2a97d/OpenSuperWhisperTests/WhisperTurboRegressionTests.swift) runs long English and Russian fixtures with beam search and checks word error rate below 0.25 plus a target word. That's a useful regression-test pattern, but a permissive threshold on two fixtures is not a general accuracy claim. The inspected source does not establish a dedicated microphone denoiser or noise benchmark.
+
+Repository [`LICENSE`](https://github.com/Starmel/OpenSuperWhisper/blob/c8e6fe79d6851078940f459ab7dbc8ee39e2a97d/LICENSE) is MIT; README specifies Apple Silicon macOS. Check dependencies and downloaded models separately.
+
+### Alternatives with relevant source patterns
+
+- **Handy** (`cjpais/Handy@da0efb5e43273ce8bd5901362079726b9843d62d`, [MIT](https://github.com/cjpais/Handy/blob/da0efb5e43273ce8bd5901362079726b9843d62d/LICENSE)): its [audio capture/VAD settings](https://github.com/cjpais/Handy/blob/da0efb5e43273ce8bd5901362079726b9843d62d/src-tauri/src/managers/audio.rs#L426-L494), [VAD timing definitions](https://github.com/cjpais/Handy/blob/da0efb5e43273ce8bd5901362079726b9843d62d/src-tauri/src/audio_toolkit/vad/mod.rs), and [smoothing tests](https://github.com/cjpais/Handy/blob/da0efb5e43273ce8bd5901362079726b9843d62d/src-tauri/src/audio_toolkit/vad/smoothed.rs) illustrate configurable onset confirmation, pre-roll, and hangover. VAD selects speech frames; it is not denoising or speaker separation. The tests also expose the short/quiet-onset trade-off. Its [live transcription path](https://github.com/cjpais/Handy/blob/da0efb5e43273ce8bd5901362079726b9843d62d/src-tauri/src/managers/transcription/live.rs) has tentative/committed previews and fallback behavior; no runtime performance is claimed here.
+- **VoiceInk** (`Beingpax/VoiceInk@baf4556c6d62d70d2f85d4526f39bca26d362c0f`, repository [LICENSE](https://github.com/Beingpax/VoiceInk/blob/baf4556c6d62d70d2f85d4526f39bca26d362c0f/LICENSE) declares GPLv3): its [Whisper service](https://github.com/Beingpax/VoiceInk/blob/baf4556c6d62d70d2f85d4526f39bca26d362c0f/VoiceInk/Infrastructure/Providers/Transcription/Whisper/WhisperTranscriptionService.swift) reuses a matching loaded context, and [`LibWhisper`](https://github.com/Beingpax/VoiceInk/blob/baf4556c6d62d70d2f85d4526f39bca26d362c0f/VoiceInk/Infrastructure/Providers/Transcription/Whisper/LibWhisper.swift) configures optional VAD and decode parameters. Its [word agreement engine](https://github.com/Beingpax/VoiceInk/blob/baf4556c6d62d70d2f85d4526f39bca26d362c0f/VoiceInk/Infrastructure/Providers/Transcription/FluidAudio/Streaming/WordAgreementEngine.swift) favors confirmed text over immediately stable insertion. The [output filter](https://github.com/Beingpax/VoiceInk/blob/baf4556c6d62d70d2f85d4526f39bca26d362c0f/VoiceInk/Features/Recording/Processing/TranscriptionOutputFilter.swift) removes bracketed text before filler cleanup; that is text post-processing, not acoustic noise reduction, and can remove intentional literal text.
+
+## Practical takeaways for Evie
+
+1. Offer explicit press-and-hold dictation as a user-selected alternative to wake activation. Start capture only after the press; releasing, canceling, or revoking microphone permission must not dispatch an empty or stale command.
+2. Treat model hints as a reversible correction aid. Keep user dictionary terms scoped and bounded; detect prompt echo before retrying, and do not silently replace otherwise valid speech with a list of hinted words.
+3. Keep VAD off by default for dictation until evaluated on pause-heavy speech, quiet starts, short words, and end-of-utterance tails. Test VAD on/off against identical audio and measure both WER and boundary-word omissions.
+4. Separate acoustic preprocessing from text cleanup. Evaluate denoising/noise suppression on fan, keyboard, music, and competing speech; evaluate echo cancellation separately. Never treat silence gating as denoising.
+5. Build a small fixed regression set: names/product terms, multilingual speech, short utterances, pauses, restarts, and literal brackets/fillers. Track WER, false insertions on noise-only clips, and first/last-word omissions. The projects above provide test patterns, not proof that their defaults are right for Evie.
+
+## Evidence limits
+
+No projects were installed, executed, or benchmarked. No source implementation is proposed for copying. Public repository licenses do not establish licenses for models, dependencies, or assets; VoiceInk's GPLv3 is a separate compatibility question. Findings describe the pinned source snapshots only. Noise performance, shipped-app behavior, and real-world accuracy remain unresolved.

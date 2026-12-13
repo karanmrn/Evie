@@ -126,10 +126,25 @@ func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
 func address(_ phrase: String) -> String? {
   guard
     let prefix = phrase.range(
-      of: #"^(?:evie|(?:hey|ok(?:ay)?)[ ,]+(?:evie|eevee|e[ .]*v))\b[ ,.!?:…–—-]*"#,
+      of: #"^(?:evie|(?:hey|hello|ok(?:ay)?)[ ,]+(?:evie|eevee|e[ .]*v))\b[ ,.!?:…–—-]*"#,
       options: [.regularExpression, .caseInsensitive])
   else { return nil }
   return String(phrase[prefix.upperBound...])
+}
+
+func wakeHints(focused: Bool) -> [String] {
+  focused ? ["Hey Evie"] : ["Hey Evie", "Evie", "Okay Evie"]
+}
+
+func addressedToSiri(_ text: String) -> Bool {
+  text.range(
+    of: #"^(?:(?:hey|hello|ok(?:ay)?|hi)[\s,.:!?-]+)?siri\b"#,
+    options: [.regularExpression, .caseInsensitive]) != nil
+}
+
+func voiceTurn(_ phrase: String, match: String?, armed: Bool) -> String? {
+  guard !phrase.isEmpty, !addressedToSiri(phrase) else { return nil }
+  return match ?? (armed ? phrase : nil)
 }
 
 // Only use alternate transcripts for an isolated greeting, never to infer a command.
