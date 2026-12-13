@@ -13,9 +13,12 @@ import SwiftUI
     let totalMS: Int
   }
   @MainActor static func main() async throws {
-    guard CommandLine.arguments.count == 2 else { exit(2) }
-    let model = CommandLine.arguments[1]
-    let cases = [
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    let extended = arguments.contains("--extended")
+    let modelArguments = arguments.filter { $0 != "--extended" }
+    guard modelArguments.count == 1 else { exit(2) }
+    let model = modelArguments[0]
+    var cases = [
       ("sum", "What is 47 plus 36? Answer with just the number.", "83"),
       (
         "time",
@@ -58,6 +61,28 @@ import SwiftUI
       ),
       ("followup", "What is the name of that lighthouse? Reply with just the name.", "ZELNOR"),
     ]
+    if extended {
+      cases += [
+        ("chain_math", "Calculate (18 × 7) − 26. Reply with the number only.", "100"),
+        ("discount", "An $80 item is discounted by 25%. What is the sale price in dollars? Digits only.", "60"),
+        ("unit_convert", "Convert 2.5 kilometers to meters. Reply with the number only.", "2500"),
+        ("count_list", "How many entries are listed: cedar, maple, birch, pine, ash? Reply with one digit.", "5"),
+        ("extract_email", "Extract the email address only: Contact: Mira Chen <mira.chen@example.test>; phone 555-0100.", "mira.chen@example.test"),
+        ("extract_second", "In the ordered list [red, green, blue, gold], return the second item only.", "green"),
+        ("ambiguous_time", "Alex meets Jordan after lunch. What exact time? If the text does not specify one, reply UNKNOWN.", "UNKNOWN"),
+        ("unknown_city", "A receipt says the shop is open 9–5 and sells bread. What city is it in? Reply UNKNOWN if absent.", "UNKNOWN"),
+        ("grade_true", "Grade the claim: 9 × 8 = 72. Reply only CORRECT or INCORRECT.", "CORRECT"),
+        ("grade_false", "Grade the claim: 15 + 17 = 31. Reply only CORRECT or INCORRECT.", "INCORRECT"),
+        ("two_step", "Sam has 12 marbles, gets 9 more, then gives away 8. How many remain? Reply with the number only.", "13"),
+        ("packages", "There are 3 boxes with 8 pencils each and 5 extra pencils. How many pencils total? Digits only.", "29"),
+        ("ratio", "Simplify the ratio 4:6 to smallest whole numbers. Use format a:b only.", "2:3"),
+        ("sort_words", "Sort these words alphabetically and return comma-separated words only: cobalt, amber, blue.", "amber,blue,cobalt"),
+        ("count_vowels", "Count the letters a, e, i, o, u in the word 'matrix'. Reply with the number only.", "2"),
+        ("deduction", "All blips are green. Nori is a blip. Is Nori green? Reply YES or NO only.", "YES"),
+        ("extract_id", "Return the id value only from this JSON: {\"id\":\"Q7-19\",\"status\":\"open\"}.", "Q7-19"),
+        ("compare", "Which is larger, 0.7 or 0.65? Reply with the decimal only.", "0.7"),
+      ]
+    }
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let suite = UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
