@@ -1,5 +1,23 @@
 import Foundation
 
+// Only the newest linked checkpoint can be relevant. Don't skip past newer
+// work to make an older note pass the age filter.
+struct CheckpointOffers {
+  private var muted: Set<String> = []
+  mutating func mute(_ app: String) { muted.insert(app) }
+  func candidate(app: String, notes: [Note], now: Date) -> Note? {
+    guard !app.isEmpty, !muted.contains(app),
+      let note = notes.lazy.filter({ $0.app == app && $0.text.hasPrefix("Checkpoint: ") })
+        .max(by: { $0.date < $1.date })
+    else { return nil }
+    let age = now.timeIntervalSince(note.date)
+    guard (1800...2_592_000).contains(age), note.text.utf8.count <= 2048,
+      !note.text.dropFirst(12).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return note
+  }
+}
+
 enum Checkpoint {
   static func resume(_ query: String, notes: [Note]) -> String {
     let topic = query.trimmingCharacters(in: .whitespacesAndNewlines)

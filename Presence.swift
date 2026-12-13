@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PresenceMark: View {
+  var hasOffer = false
   var body: some View {
     let peach = Color(red: 1, green: 0.67, blue: 0.51)
     let cream = Color(red: 1, green: 0.91, blue: 0.78)
@@ -31,6 +32,13 @@ struct PresenceMark: View {
       Circle().fill(peach).frame(width: 3.5, height: 3.5).offset(x: 5, y: -6)
     }
     .frame(width: PresencePlacement.side, height: PresencePlacement.side)
+    .overlay(alignment: .topTrailing) {
+      if hasOffer {
+        Image(systemName: "bookmark.fill").font(.system(size: 9, weight: .semibold))
+          .foregroundStyle(Color(red: 0.16, green: 0.10, blue: 0.19)).frame(width: 16, height: 16)
+          .background(cream, in: Circle())
+      }
+    }
   }
 }
 
@@ -100,9 +108,16 @@ private final class QuickPanel: NSPanel {
     didSet { if suspended { panel?.orderOut(nil) } }
   }
 
+  var hasOffer = false {
+    didSet {
+      guard oldValue != hasOffer else { return }
+      (panel?.contentView as? PresenceView)?.rootView = PresenceMark(hasOffer: hasOffer)
+      if !hasOffer { resizeQuick(expanded: false) }
+    }
+  }
   func present<Content: View>(_ content: Content, dismiss: @escaping () -> Void) -> Bool {
     guard quick == nil, let panel, let bounds = panel.screen?.visibleFrame,
-      let frame = PresencePlacement.quickFrame(at: panel.frame, within: bounds, expanded: false)
+      let frame = PresencePlacement.quickFrame(at: panel.frame, within: bounds, expanded: hasOffer)
     else { return false }
     anchor = panel.frame
     let window = QuickPanel(
@@ -125,9 +140,10 @@ private final class QuickPanel: NSPanel {
     return true
   }
 
-  func expandReply() {
+  func expandReply() { resizeQuick(expanded: true) }
+  private func resizeQuick(expanded: Bool) {
     guard let quick, let bounds = quick.screen?.visibleFrame,
-      let frame = PresencePlacement.quickFrame(at: anchor, within: bounds, expanded: true)
+      let frame = PresencePlacement.quickFrame(at: anchor, within: bounds, expanded: expanded)
     else { return }
     quick.setFrame(frame, display: true)
   }

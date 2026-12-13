@@ -15,12 +15,79 @@ import SwiftUI
   @Published private(set) var currentQuestion = ""
   @Published private(set) var savingChat = false
   @Published var focusComposer = UUID()
-  @Published var companionVisible = false
+  @Published var companionVisible = false {
+    didSet { if !companionVisible { checkpointPrompts = false } }
+  }
+  @Published var checkpointPrompts = false {
+    didSet { if !checkpointPrompts { clearOffer() } }
+  }
+  @Published private(set) var offeredCheckpoint: Note? {
+    didSet { presence?.hasOffer = offeredCheckpoint != nil }
+  }
+  @Published private(set) var checkedCheckpoint: Note?
+  private var offerPolicy = CheckpointOffers()
+  private var offerTimer: Task<Void, Never>?
+  private var expiry: Task<Void, Never>?
+  private func clearOffer() {
+    offerTimer?.cancel()
+    offerTimer = nil
+    expiry?.cancel()
+    expiry = nil
+    if offeredCheckpoint != nil { offeredCheckpoint = nil }
+    if checkedCheckpoint != nil { checkedCheckpoint = nil }
+  }
+  private var canOffer: Bool {
+    checkpointPrompts && watching && companionVisible && suggestion == nil && !review
+      && !voice.enabled && !voice.isSpeaking && !voice.dictating && !scanning && job == nil
+      && visual == nil && inquiry == nil && screenText.isEmpty && input.isEmpty
+  }
+  private func planOffer() {
+    clearOffer()
+    guard let app = currentApp, canOffer, quickQuestion == nil,
+      Date().timeIntervalSince(lastHint) > 3600,
+      offerPolicy.candidate(app: app, notes: notes, now: Date()) != nil
+    else { return }
+    offerTimer = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(3))
+      guard !Task.isCancelled else { return }
+      self?.offerIfIdle(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+    }
+  }
+  func offerIfIdle(frontmost: String?, now: Date = Date()) {
+    guard canOffer, let app = currentApp, app == frontmost, quickQuestion == nil,
+      now.timeIntervalSince(lastHint) > 3600,
+      let candidate = offerPolicy.candidate(app: app, notes: notes, now: now)
+    else { return }
+    offeredCheckpoint = candidate
+    lastHint = now
+    expiry = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(60))
+      guard !Task.isCancelled else { return }
+      self?.clearOffer()
+    }
+  }
+  func dismissOffer(mute: Bool = false) {
+    if mute, let app = offeredCheckpoint?.app { offerPolicy.mute(app) }
+    clearOffer()
+  }
+  func readOffer(frontmost: String?) {
+    guard let note = offeredCheckpoint, canOffer, quickQuestion == "",
+      let app = currentApp, app == note.app, app == frontmost,
+      let fresh = try? vault.load(),
+      offerPolicy.candidate(app: app, notes: fresh, now: Date()) == note
+    else {
+      clearOffer()
+      return
+    }
+    checkedCheckpoint = note
+  }
   var presence: PresenceController?
   @Published private(set) var quickQuestion: String?
   private var quickJob: Task<Void, Never>?
 
-  func beginQuick() -> Bool {
+  func beginQuick(
+    frontmost: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
+  ) -> Bool {
     guard visual == nil, inquiry == nil, !review, !voice.dictating, !scanning, screenText.isEmpty,
       job == nil, quickQuestion == nil
     else { return false }
@@ -28,6 +95,9 @@ import SwiftUI
     voice.stop()
     audible = false
     error = ""
+    if offeredCheckpoint != nil && (!canOffer || currentApp != frontmost()) {
+      clearOffer()
+    }
     quickQuestion = ""
     return true
   }
@@ -38,6 +108,7 @@ import SwiftUI
     else { return }
     let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty else { return }
+    clearOffer()
     quickQuestion = question
     presence?.expandReply()
     submit(question)
@@ -46,6 +117,7 @@ import SwiftUI
 
   func endQuick(expand: Bool) {
     guard quickQuestion != nil else { return }
+    clearOffer()
     quickQuestion = nil
     presence?.closeQuick()
     if !expand, let quickJob, quickJob == job {
@@ -152,6 +224,7 @@ import SwiftUI
   @Published var visual: VisualInquiry? {
     didSet {
       oldValue?.close()
+      if visual != nil { clearOffer() }
       presence?.suspended = visual != nil
     }
   }
@@ -230,7 +303,14 @@ import SwiftUI
     return matches
   }
   @Published var suggestion: Note?
-  @Published var watching = false
+  @Published var watching = false {
+    didSet {
+      if !watching {
+        checkpointPrompts = false
+        offerPolicy = CheckpointOffers()
+      }
+    }
+  }
   @Published var audible = false
   func startTalking() {
     audible = defaults.object(forKey: "voiceReplies") as? Bool ?? true
@@ -253,7 +333,9 @@ import SwiftUI
     reply = voice.enabled ? "Go ahead…" : "Interrupted."
   }
   @Published var bindApp = false
-  @Published var currentApp: String?
+  @Published var currentApp: String? {
+    didSet { if currentApp != oldValue { planOffer() } }
+  }
   @Published var review = false
   @Published var error = ""
   @Published var backend: String {
@@ -374,6 +456,7 @@ import SwiftUI
 
   func interruptVoice(_ reason: VoiceInterruption) {
     if reason == .systemSleep {
+      clearOffer()
       visual = nil
       endQuick(expand: false)
       inquiry = nil
@@ -507,6 +590,7 @@ import SwiftUI
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
+    clearOffer()
     currentQuestion = ""
     let eligibleForMatches = !spoken && !isolated && !dictatedDraft
     clearMatches()
