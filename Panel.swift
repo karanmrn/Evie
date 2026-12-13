@@ -47,12 +47,100 @@ struct Panel: View {
   @ObservedObject var voice: Voice
   @State private var removing: Note?
   var model: String { c.backend.isEmpty ? "Apple Intelligence" : c.backend }
+  private var voiceBusy: Bool { voice.isSpeaking || c.job != nil }
+  private var hasDraft: Bool { !c.input.isEmpty || c.review }
+
+  private var voiceControls: some View {
+    VStack(spacing: 10) {
+      HStack(spacing: 12) {
+        Button {
+          if voice.dictating {
+            voice.finishDraft()
+          } else if voiceBusy || voice.enabled {
+            c.interrupt()
+          } else {
+            c.startTalking()
+          }
+        } label: {
+          Label(
+            voice.dictating
+              ? "Finish draft"
+              : voiceBusy ? "Interrupt" : voice.enabled ? "Ask now" : "Talk to Evie",
+            systemImage: voice.dictating || voiceBusy ? "stop.fill" : "waveform"
+          )
+          .font(.system(size: 15, weight: .semibold)).frame(maxWidth: .infinity, minHeight: 46)
+          .foregroundStyle(dusk).background(peach, in: Capsule())
+        }.disabled(
+          voice.state == "Requesting access…" || (!voice.dictating && !voiceBusy && hasDraft))
+        if voice.enabled {
+          Button {
+            voice.stop()
+          } label: {
+            Label(
+              voice.dictating ? "Cancel" : "Mic off",
+              systemImage: voice.dictating ? "xmark" : "mic.slash.fill"
+            )
+            .frame(minWidth: 96, minHeight: 46).background(.white.opacity(0.09), in: Capsule())
+          }
+        }
+        if !voice.dictating && !voiceBusy {
+          Button {
+            voice.dictate()
+          } label: {
+            Label("Dictate", systemImage: "mic.fill").frame(minWidth: 110, minHeight: 46)
+              .background(.white.opacity(0.09), in: Capsule())
+          }.disabled(!voice.canDictate || hasDraft)
+            .help("Speak for up to 30 seconds. Review your words before sending.")
+        }
+      }.buttonStyle(.plain).foregroundStyle(.primary)
+      if let check = voice.wakeCheck {
+        Text(check).foregroundStyle(peach).multilineTextAlignment(.center)
+        Button("End check") { voice.endCheck() }
+      } else if voice.dictating {
+        Text("Finish to review your words. Nothing sends automatically.")
+      } else if voice.isSpeaking {
+        Text("Microphone paused during playback.")
+      } else if !voiceBusy {
+        Text(
+          hasDraft
+            ? "Send or clear your draft to use voice."
+            : voice.enabled
+              ? (voice.state.hasPrefix("Listening for")
+                ? "Speak now. Your question sends automatically."
+                : "Say “Hey Evie” or “Hello Evie”, or tap Ask now.")
+              : "Talk listens for “Hey Evie”. Dictate creates a draft.")
+      }
+    }.font(.callout).foregroundStyle(.white.opacity(0.82))
+  }
+
+  private var toolsMenu: some View {
+    Menu {
+      if voice.enabled && !voice.dictating {
+        Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
+          if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
+        }.disabled(voiceBusy)
+        Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp)
+        Divider()
+      }
+      Button("Refresh notes") { c.refresh() }
+      Button("Quit Evie") {
+        c.halt()
+        NSApp.terminate(nil)
+      }
+    } label: {
+      Image(systemName: "ellipsis.circle").font(.title3)
+    }
+    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    .accessibilityLabel("More options").help("Voice options, refresh notes and quit")
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
       HStack(spacing: 12) {
         Text("Evie").font(.system(size: 27, weight: .medium, design: .serif))
         Circle().fill(voice.enabled ? .mint : peach.opacity(0.6)).frame(width: 6, height: 6)
-        Text(voice.state).font(.callout).foregroundStyle(.secondary)
+        Text(voice.state).font(.callout).foregroundStyle(.secondary).lineLimit(2).fixedSize(
+          horizontal: false, vertical: true)
         Spacer()
         Button("Stop all") { c.halt() }.keyboardShortcut(".").buttonStyle(.plain).foregroundStyle(
           .secondary)
@@ -66,7 +154,7 @@ struct Panel: View {
         }.buttonStyle(.plain).accessibilityLabel(c.setup ? "Close settings" : "Settings")
       }
       if c.setup {
-        Text("Make Evie yours").font(.system(size: 25, weight: .medium, design: .serif))
+        Text("Settings").font(.system(size: 25, weight: .medium, design: .serif))
         Text("Intelligence").bold().foregroundStyle(peach)
         Picker("Model", selection: Binding(get: { c.backend }, set: { c.choose($0) })) {
           Text("Apple Intelligence").tag("")
@@ -111,7 +199,6 @@ struct Panel: View {
         Slider(value: $voice.extraEndOfSpeechPause, in: 0...1.5, step: 0.1)
           .accessibilityLabel("Extra end-of-speech pause")
           .accessibilityValue(String(format: "%.1f seconds", voice.extraEndOfSpeechPause))
-        Toggle("Speak answers aloud", isOn: Binding(get: { c.audible }, set: c.setSpeech))
         Toggle(
           "App reminders · use active app ID",
           isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
@@ -123,51 +210,6 @@ struct Panel: View {
           c.setup = false
         }.buttonStyle(.borderedProminent)
       } else {
-        HStack {
-          Button {
-            if voice.enabled { voice.stop() } else { c.startTalking() }
-          } label: {
-            Label(
-              voice.enabled ? "Mute" : "Talk to Evie",
-              systemImage: voice.enabled ? "mic.slash" : "mic")
-          }.disabled(c.scanning || !c.screenText.isEmpty)
-          Toggle("Speak", isOn: Binding(get: { c.audible }, set: c.setSpeech)).toggleStyle(.switch)
-            .controlSize(.small)
-          Spacer()
-          Button {
-            c.scan()
-          } label: {
-            Label("Read region", systemImage: "viewfinder")
-          }.disabled(c.scanning || !c.input.isEmpty)
-        }.buttonStyle(.borderless)
-        if voice.enabled {
-          HStack {
-            Button(voice.state.hasPrefix("Speaking") || c.job != nil ? "Interrupt" : "Ask now") {
-              c.interrupt()
-            }
-            .disabled(!c.input.isEmpty || c.review || voice.dictating)
-            Button(voice.dictating ? "Finish" : "Dictate") {
-              if voice.dictating { voice.finishDraft() } else { voice.dictate() }
-            }.disabled(
-              !voice.dictating
-                && (!c.input.isEmpty || c.review || c.job != nil
-                  || voice.state.hasPrefix("Speaking"))
-            )
-            .help("Dictate up to 30 seconds into an editable draft. Nothing sends automatically.")
-            Button(voice.wakeCheck == nil ? "Check wake" : "End check") {
-              if voice.wakeCheck == nil { voice.checkWake() } else { voice.endCheck() }
-            }
-            .disabled(voice.dictating)
-            Spacer()
-            if !voice.dictating {
-              Text(c.audible ? "Hey Evie" : "Muted").foregroundStyle(.secondary)
-            }
-          }
-          Toggle("Listen for 7 seconds after spoken answers", isOn: $voice.followUp).font(.callout)
-          if let check = voice.wakeCheck {
-            Text(check).font(.callout).foregroundStyle(peach).lineLimit(2)
-          }
-        }
         if c.scanning || !c.screenText.isEmpty {
           Text(c.reply)
           if !c.screenText.isEmpty {
@@ -197,7 +239,7 @@ struct Panel: View {
           }
 
           if !c.revealed && c.suggestion == nil {
-            Ribbon(active: voice.enabled || voice.state.contains("Speaking"), level: voice.level)
+            Ribbon(active: voice.enabled || voice.isSpeaking, level: voice.level)
               .equatable()
           }
           if !voice.caption.isEmpty {
@@ -212,7 +254,16 @@ struct Panel: View {
                 maxWidth: .infinity, alignment: .leading)
             }.frame(height: c.revealed ? 50 : 105)
           }
+          voiceControls
           HStack {
+            Button {
+              c.scan()
+            } label: {
+              Image(systemName: "viewfinder").font(.title3).frame(width: 28, height: 32)
+            }.buttonStyle(.plain).accessibilityLabel("Read region").help(
+              "Select a screen region to read"
+            )
+            .disabled(hasDraft || voiceBusy)
             TextField("Ask Evie or type a note…", text: $c.input).textFieldStyle(.plain).font(
               .system(size: 15)
             ).onSubmit { c.submit(c.input) }
@@ -222,6 +273,7 @@ struct Panel: View {
               Image(systemName: c.review ? "checkmark" : "arrow.up").font(.headline)
                 .foregroundStyle(dusk).frame(width: 32, height: 32).background(peach, in: Circle())
             }.buttonStyle(.plain).accessibilityLabel(c.review ? "Save" : "Send")
+              .disabled(c.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }.disabled(voice.dictating).padding(12).background(
             .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 17)
           )
@@ -270,14 +322,13 @@ struct Panel: View {
       }
       if !c.error.isEmpty { Text(c.error).foregroundStyle(.red) }
       Divider()
-      HStack {
-        Label(model, systemImage: "cpu").foregroundStyle(.secondary).lineLimit(1)
+      HStack(spacing: 12) {
+        Label(String(model.split(separator: "/").last ?? Substring(model)), systemImage: "cpu")
+          .foregroundStyle(.secondary).lineLimit(1).help(model).accessibilityLabel(model)
         Spacer()
-        Button("Refresh") { c.refresh() }
-        Button("Quit") {
-          c.halt()
-          NSApp.terminate(nil)
-        }
+        Toggle("Speak replies", isOn: Binding(get: { c.audible }, set: c.setSpeech))
+          .toggleStyle(.switch).controlSize(.small).fixedSize()
+        toolsMenu
       }
     }.padding(24).frame(width: 454).background(
       LinearGradient(

@@ -125,8 +125,17 @@ import Speech
   private var draftRequest: SFSpeechAudioBufferRecognitionRequest?
   private var draftText = ""
 
+  var isSpeaking: Bool { state.hasPrefix("Speaking") }
+  var canDictate: Bool {
+    !isSpeaking && !dictating && state != "Requesting access…" && (!enabled || authorized)
+  }
+
   func dictate() {
-    guard enabled, authorized, !rendering, !dictating else { return }
+    guard canDictate else { return }
+    guard enabled else {
+      start(draft: true)
+      return
+    }
     endCheck()
     listen(draft: true)
   }
@@ -205,9 +214,10 @@ import Speech
     recognition?.cancel()
     recognition = nil
   }
-  func start() {
+  func start(draft: Bool = false) {
     stop()
     enabled = true
+    dictating = draft
     state = "Requesting access…"
     let token = generation
     Task {
@@ -221,7 +231,7 @@ import Speech
       }
       guard token == generation, enabled else { return }
       authorized = true
-      listen()
+      listen(draft: draft)
     }
   }
   private func listen(armed: Bool = false, draft: Bool = false) {
@@ -319,7 +329,7 @@ import Speech
       guard !Task.isCancelled, generation == token, turn == nil else { return }
       listen()
     }
-    state = armed ? "Listening for your question…" : "Listening locally · say Hey Evie"
+    state = armed ? "Listening for your question…" : "Listening locally"
   }
 
   private func updateTurn(
