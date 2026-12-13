@@ -20,6 +20,9 @@ EXTENDED_IDS = {
 
 def correct(row):
     answer = row['answer'].strip()
+    if row['id'] == 'sort_words':
+        # The prompt specifies commas, not a whitespace convention.
+        return [s.strip() for s in answer.split(',')] == row['expected'].split(',')
     if row['id'] in EXTENDED_IDS:
         # Extended tasks have constrained outputs; do not award substring matches.
         return answer == row['expected']

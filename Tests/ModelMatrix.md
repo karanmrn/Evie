@@ -12,6 +12,19 @@ python3 Tests/score_matrix.py "$out"/*.jsonl
 
 Replace the model key and output filename for other models. Scorer rejects incomplete files. Each of three rounds runs ten prompts including an answer verification, a correction, an unknown fact, time arithmetic, extraction, a capability question, a rewrite and a two-turn fictional lighthouse exchange. All other prompts start fresh. Short targets ignore case and trailing periods/exclamation marks. Rewrite checks day and time only, not tone or fidelity beyond those facts. Exact repeatability compares raw output. Timing is wall time to first nonblank reply publication and final task completion, not voice or display latency. Keep raw JSONL outside Git.
 
+## Extended run (336 additional turns)
+
+Append `--extended` to the runner invocation for 28 prompts × three rounds per model. Use the same scorer. The additional tasks have constrained outputs. Spaces around commas in the sorting task are immaterial (we corrected this after inspecting failures: strict byte matching scored the two Qwens 80 and 77). Invalid JSONL, missing task-round pairs, duplicate trials and mixed model names are errors.
+
+One Mac, synthetic inputs, local providers, Dec 13 2026. Checks passed out of 84; exact answer stability across all three rounds out of 28; median first visible text:
+
+- Qwen 3.6 35B A3B: 83, 26, 123 ms. Missed a vowel count.
+- Qwen 3.8 27B: 80, 24, 388.5 ms. Missed two vowel counts, a deduction and a false-claim grade.
+- Gemma 4 E4B: 78, 22, 82.5 ms. Graded 15 + 17 = 31 as correct twice.
+- Apple: 69, 23, 303 ms. Consistently wrong on time addition and sometimes rejected 9 × 8 = 72.
+
+These are small output checks, not a general model ranking. A stable response can still be false; do not rely on an LLM judge for arithmetic. Short outputs often arrive in a single chunk. The providers ran under varying load; do not interpret these times as controlled performance comparisons.
+
 ## One Mac, baseline and revised (240 total turns)
 
 All four scored 27/30 before the bounded follow-up change. Apple got the meeting time wrong; all three LM Studio models lost the invented name on every follow-up. After:
