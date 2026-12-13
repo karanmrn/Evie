@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Providers publish cumulative snapshots. Never replay a spoken prefix on revision.
@@ -55,25 +56,51 @@ struct Vault {
   func load() throws -> [Note] {
     let fm = FileManager.default
     guard fm.fileExists(atPath: root.path) else { return [] }
-    let files = try fm.contentsOfDirectory(
-      at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-    return try files.compactMap { url -> Note? in
-      guard url.pathExtension == "md",
-        let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
-      else { return nil }
-      let props = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-      guard props.isRegularFile == true, props.isSymbolicLink != true else { return nil }
-      let lines = try String(contentsOf: url, encoding: .utf8).split(
-        separator: "\n", maxSplits: 3, omittingEmptySubsequences: false
-      ).map(String.init)
+    let files = try fm.contentsOfDirectory(atPath: root.path)
+    // Reuse the date parser within this scan, not decoded notes across scans.
+    // In-place edits (even with restored mtime), replacements and mute changes
+    // must be visible on the next load without keeping private text in a cache.
+    let dates = ISO8601DateFormatter()
+    return try files.compactMap { name -> Note? in
+      guard name.hasSuffix(".md"), let id = UUID(uuidString: String(name.dropLast(3))) else {
+        return nil
+      }
+      let url = root.appendingPathComponent(name, isDirectory: false)
+      guard let contents = try readNoteFile(at: url) else { return nil }
+      let lines = contents.split(separator: "\n", maxSplits: 3, omittingEmptySubsequences: false)
       guard lines.count == 4, lines[0].hasPrefix("# Evie · "),
-        let date = ISO8601DateFormatter().date(from: String(lines[0].dropFirst(9))),
+        let date = dates.date(from: String(lines[0].dropFirst(9))),
         lines[1].hasPrefix("App: ")
       else { throw CocoaError(.fileReadCorruptFile) }
-      let app = String(lines[1].dropFirst(5))
-      let muted = fm.fileExists(atPath: url.appendingPathExtension("muted").path)
-      return Note(id: id, date: date, app: muted || app == "-" ? nil : app, text: lines[3])
+      let app = lines[1].dropFirst(5)
+      let muted = app != "-" && fm.fileExists(atPath: url.path + ".muted")
+      return Note(
+        id: id, date: date, app: muted || app == "-" ? nil : String(app), text: String(lines[3]))
     }.sorted { $0.date > $1.date }
+  }
+
+  private func readNoteFile(at url: URL) throws -> String? {
+    try url.withUnsafeFileSystemRepresentation { path in
+      guard let path else { throw CocoaError(.fileReadInvalidFileName) }
+      func posixError() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+      var info = stat()
+      guard lstat(path, &info) == 0 else { throw posixError() }
+      guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+      // Do not follow a link swapped in after lstat or block on a replaced FIFO.
+      let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+      guard fd >= 0 else {
+        if errno == ELOOP { return nil }
+        throw posixError()
+      }
+      let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+      guard fstat(fd, &info) == 0 else { throw posixError() }
+      guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+      let data = try file.readToEnd() ?? Data()
+      guard let contents = String(data: data, encoding: .utf8) else {
+        throw CocoaError(.fileReadInapplicableStringEncoding)
+      }
+      return contents
+    }
   }
   func dismiss(_ note: Note) throws {
     try Data().write(to: path(note.id).appendingPathExtension("muted"), options: .atomic)
