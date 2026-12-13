@@ -1,0 +1,16 @@
+27.2.1
+ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers
+Samantha 175 wpm; speech gain 0.4; pink seed 42; afftdn=nr=12:nf=-32:gs=5; delay 400 samples
+condition,phrase,expected,bypass_replay,denoised_replay,bypass_error_dbfs,denoised_error_dbfs
+clean,wake,match,not-run,not-run,-inf,-44.26
+pink-low,wake,match,not-run,not-run,-34.61,-36.20
+pink-high,wake,match,not-run,not-run,-19.80,-20.58
+clean,wake-command,match,not-run,not-run,-inf,-43.67
+pink-low,wake-command,match,not-run,not-run,-34.79,-36.32
+pink-high,wake-command,match,not-run,not-run,-19.98,-20.77
+clean,siri,no match,not-run,not-run,-inf,-42.94
+pink-low,siri,no match,not-run,not-run,-34.61,-36.03
+pink-high,siri,no match,not-run,not-run,-19.81,-20.57
+clean,evie-mention,no match,not-run,not-run,-inf,-42.32
+pink-low,evie-mention,no match,not-run,not-run,-34.73,-35.93
+pink-high,evie-mention,no match,not-run,not-run,-19.93,-20.70
