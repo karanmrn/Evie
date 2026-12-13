@@ -12,8 +12,17 @@ private actor RelatedIndex {
   private lazy var embedding = NLEmbedding.wordEmbedding(for: .english)
   func results(_ request: RelatedRequest) -> [UUID]? {
     guard !Task.isCancelled, let embedding else { return nil }
+    // Only query keys (at most four); no note data survives this request.
+    var knownKeys: [String: Bool] = [:]
     return relatedNotes(request.query, request.notes) { key, word in
-      guard embedding.contains(key), embedding.contains(word) else { return .infinity }
+      let known: Bool
+      if let cached = knownKeys[key] {
+        known = cached
+      } else {
+        known = embedding.contains(key)
+        knownKeys[key] = known
+      }
+      guard known, embedding.contains(word) else { return .infinity }
       return embedding.distance(between: key, and: word)
     }
   }

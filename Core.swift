@@ -194,36 +194,55 @@ func exactMatches(_ parsed: RecallQuery, _ notes: [Note]) -> [Note] {
   }.sorted { $0.date > $1.date }
 }
 // Suggestions only: exact search, app hints and model context never use these IDs.
+// Distance must be deterministic for the duration of a search.
 func relatedNotes(
   _ query: String, _ notes: [Note], now: Date = Date(), calendar: Calendar = .current,
   distance: (String, String) -> Double
 ) -> [UUID] {
-  guard let parsed = parseRecallQuery(query, now: now, calendar: calendar),
+  guard !Task.isCancelled, let parsed = parseRecallQuery(query, now: now, calendar: calendar),
     (1...4).contains(parsed.terms.count)
   else { return [] }
   let keys = Set(parsed.terms)
+  let semanticKeys = keys.filter { $0.count >= 3 && $0.allSatisfy(\.isLetter) }
+  // At most four keys × 512 short words, discarded on return. Score uncached pairs normally.
+  var distances: [String: [Data: Double]] = [:]
   var scores: [(UUID, Double)] = []
-  for note in notes.lazy.filter({ parsed.window?.contains($0.date) ?? true }).prefix(250) {
+  var remaining = 250
+  for note in notes {
     if Task.isCancelled { return [] }
-    let words = Set(recallWords(String(note.text.prefix(1200))))
+    if remaining == 0 { break }
+    if let window = parsed.window, !window.contains(note.date) { continue }
+    remaining -= 1
+    let prefix = note.text.prefix(1200)
+    let words = Set(recallWords(String(prefix)))
     let missing = keys.subtracting(words)
-    guard !missing.isEmpty else { continue }
-    if note.text.count > 1200 && keys.isSubset(of: recallWords(note.text)) { continue }
+    guard !missing.isEmpty, missing.isSubset(of: semanticKeys) else { continue }
+    if prefix.endIndex != note.text.endIndex && keys.isSubset(of: recallWords(note.text)) {
+      continue
+    }
     var worst = 0.0
     for key in missing {
-      guard key.count >= 3, key.allSatisfy(\.isLetter) else {
-        worst = .infinity
-        break
-      }
       var best = Double.infinity
       for word in words where word.count >= 3 && word.allSatisfy(\.isLetter) {
-        best = min(best, distance(key, word))
+        // String equality folds canonical spellings; an embedding lookup might not.
+        let bytes = word.utf8.count <= 64 ? Data(word.utf8) : nil
+        if let bytes, let cached = distances[key]?[bytes] {
+          best = min(best, cached)
+        } else {
+          if Task.isCancelled { return [] }
+          let score = distance(key, word)
+          if let bytes, (distances[key]?.count ?? 0) < 512 {
+            distances[key, default: [:]][bytes] = score
+          }
+          best = min(best, score)
+        }
       }
       worst = max(worst, best)
       if worst > 0.96 { break }
     }
     if worst <= 0.96 { scores.append((note.id, worst)) }
   }
+  guard !Task.isCancelled else { return [] }
   return scores.sorted { $0.1 < $1.1 }.prefix(5).map(\.0)
 }
 func hint(_ app: String, _ notes: [Note], _ now: Date) -> Note? {
