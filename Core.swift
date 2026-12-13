@@ -193,6 +193,86 @@ func exactMatches(_ parsed: RecallQuery, _ notes: [Note]) -> [Note] {
     return keys.isEmpty || keys.isSubset(of: recallWords(note.text))
   }.sorted { $0.date > $1.date }
 }
+/// A bounded forward token index. The supplied snapshot is authoritative; offsets, dates,
+/// and app metadata are never cached. Notes that do not fit are matched without caching.
+struct ExactIndex {
+  private struct Entry {
+    let source: Data
+    let words: Set<String>
+    let cost: Int
+
+    func hasSource(_ content: String) -> Bool {
+      // Compare bytes, not Swift's canonically equivalent String values.
+      var text = content
+      return text.withUTF8 { bytes in
+        source.withUnsafeBytes { saved in
+          guard bytes.count == saved.count else { return false }
+          if bytes.isEmpty { return true }
+          guard let lhs = bytes.baseAddress, let rhs = saved.baseAddress else { return false }
+          return memcmp(lhs, rhs, bytes.count) == 0
+        }
+      }
+    }
+  }
+
+  private static let maxBudget = 4 * 1024 * 1024
+  private let byteBudget: Int
+  private var entries: [UUID: Entry] = [:]
+  /// Accounted UTF-8 payload and collection overhead, not measured heap usage.
+  private(set) var cachedBytes = 0
+
+  init(byteBudget: Int = 4 * 1024 * 1024) {
+    self.byteBudget = max(0, min(byteBudget, Self.maxBudget))
+  }
+
+  // Refresh can delete a note while Notes is closed. Drop its cached content
+  // immediately instead of waiting for the next query.
+  mutating func prune(_ notes: [Note]) {
+    guard !entries.isEmpty else { return }
+    var stale = Set(entries.keys)
+    for note in notes where entries[note.id]?.hasSource(note.text) == true {
+      stale.remove(note.id)
+    }
+    for id in stale { remove(id) }
+  }
+
+  mutating func matches(_ query: RecallQuery, notes: [Note]) -> [Note] {
+    let keys = Set(query.terms)
+    var unseen = Set(entries.keys)
+    var results: [Note] = []
+    for note in notes {
+      unseen.remove(note.id)
+      if let entry = entries[note.id], !entry.hasSource(note.text) { remove(note.id) }
+      if let window = query.window, !window.contains(note.date) { continue }
+      if keys.isEmpty {
+        results.append(note)
+        continue
+      }
+      if let entry = entries[note.id] {
+        if keys.isSubset(of: entry.words) { results.append(note) }
+        continue
+      }
+      let words = Set(recallWords(note.text))
+      if keys.isSubset(of: words) { results.append(note) }
+      let sourceLength = note.text.utf8.count
+      let available = byteBudget - cachedBytes
+      // Account for both UTF-8 payloads and per-entry/token collection overhead.
+      guard sourceLength <= min(16 * 1024, available - 128) else { continue }
+      let cost = words.reduce(128 + sourceLength) { $0 + 64 + $1.utf8.count }
+      guard cost <= available else { continue }
+      entries[note.id] = Entry(source: Data(note.text.utf8), words: words, cost: cost)
+      cachedBytes += cost
+    }
+    for id in unseen { remove(id) }
+    // Swift's stable sort keeps the current input order for equal dates, as in exactMatches.
+    return results.sorted { $0.date > $1.date }
+  }
+
+  private mutating func remove(_ id: UUID) {
+    if let entry = entries.removeValue(forKey: id) { cachedBytes -= entry.cost }
+  }
+}
+
 // Suggestions only: exact search, app hints and model context never use these IDs.
 // Distance must be deterministic for the duration of a search.
 func relatedNotes(
