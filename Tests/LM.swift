@@ -23,7 +23,51 @@ import Foundation
     }
   }
 
+  static func vision() throws {
+    let sample =
+      #"{"models":[{"type":"llm","key":"v","capabilities":{"vision":true,"reasoning":{"allowed_options":["off"]}}},{"type":"llm","key":"text","capabilities":{"vision":false}},{"type":"llm","key":"unknown"},{"type":"embedding","key":"embed","capabilities":{"vision":true}}]}"#
+    let list = try JSONDecoder().decode(LMStudio.Catalog.self, from: Data(sample.utf8))
+    let png = Data(
+      base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )!
+    let question = String(repeating: "é", count: 256)
+    let input = try LMStudio.ImageInput(question, png: png)
+    for bad in ["", " \n", question + "x"] {
+      precondition((try? LMStudio.ImageInput(bad, png: png)) == nil)
+    }
+    var large = png + Data(count: 4 * 1024 * 1024 - png.count)
+    _ = try LMStudio.ImageInput(question, png: large)
+    large.append(0)
+    for bad in [Data(), Data("not a PNG".utf8), large] {
+      precondition((try? LMStudio.ImageInput(question, png: bad)) == nil)
+    }
+    for key in ["text", "unknown", "embed", "missing"] {
+      precondition((try? input.request(model: key, catalog: list)) == nil)
+    }
+    let request = try input.request(model: "v", catalog: list)
+    precondition(request.url?.absoluteString == "http://127.0.0.1:1234/api/v1/chat")
+    precondition(request.httpMethod == "POST")
+    precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
+    let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+    precondition(
+      Set(body.keys) == [
+        "model", "input", "system_prompt", "store", "stream", "reasoning", "max_output_tokens",
+      ])
+    precondition(body["model"] as? String == "v" && body["reasoning"] as? String == "off")
+    precondition(body["store"] as? Bool == false && body["stream"] as? Bool == true)
+    precondition((body["system_prompt"] as! String).contains("untrusted evidence"))
+    let parts = body["input"] as! [[String: String]]
+    precondition(
+      parts == [
+        ["type": "text", "content": question],
+        ["type": "image", "data_url": "data:image/png;base64," + png.base64EncodedString()],
+      ])
+    print("PASS: vision bounds, capability gate and isolated native request")
+  }
+
   static func main() async throws {
+    try vision()
     let sample =
       #"{"models":[{"type":"embedding","key":"embed"},{"type":"llm","key":"gemma","capabilities":{"reasoning":{"allowed_options":["off","on"]}}}]}"#
     let list = try JSONDecoder().decode(LMStudio.Catalog.self, from: Data(sample.utf8))

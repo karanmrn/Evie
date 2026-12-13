@@ -96,7 +96,9 @@ private final class QuickPanel: NSPanel {
 @MainActor final class PresenceController {
   private var quick: QuickPanel?
   private var anchor = CGRect.zero
-  var quickVisible: Bool { quick != nil }
+  var suspended = false {
+    didSet { if suspended { panel?.orderOut(nil) } }
+  }
 
   func present<Content: View>(_ content: Content, dismiss: @escaping () -> Void) -> Bool {
     guard quick == nil, let panel, let bounds = panel.screen?.visibleFrame,
@@ -181,7 +183,7 @@ private final class QuickPanel: NSPanel {
   }
 
   private func position(at cursor: CGPoint) {
-    guard quick == nil, let panel else { return }
+    guard !suspended, quick == nil, let panel else { return }
     let displays = NSScreen.screens.map { ($0.frame, $0.visibleFrame) }
     guard
       let target = PresencePlacement.frame(

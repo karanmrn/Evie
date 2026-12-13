@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import ImageIO
 import Vision
 
 @MainActor enum Region {
@@ -17,6 +18,16 @@ import Vision
   }
 
   static func read() async throws -> String {
+    try await withCapture(selectionOnly: false) { try await recognize($0) }
+  }
+
+  static func selectedPNG() async throws -> Data {
+    try await withCapture(selectionOnly: true) { try await preparePNG($0) }
+  }
+
+  private static func withCapture<Result>(
+    selectionOnly: Bool, process: @MainActor (URL) async throws -> Result
+  ) async throws -> Result {
     try Task.checkCancellation()
     let files = FileManager.default
     let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
@@ -25,10 +36,53 @@ import Vision
     defer { try? files.removeItem(at: directory) }
 
     let image = directory.appending(path: "region.png")
-    try await capture(to: image)
+    try await capture(to: image, selectionOnly: selectionOnly)
     guard files.fileExists(atPath: image.path) else { throw Failure.cancelled }
 
-    return try await recognize(image)
+    return try await process(image)
+  }
+
+  @concurrent nonisolated static func preparePNG(_ url: URL) async throws -> Data {
+    try Task.checkCancellation()
+    guard url.isFileURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      CGImageSourceGetType(source) == "public.png" as CFString,
+      CGImageSourceGetCount(source) == 1
+    else { throw Failure.capture }
+
+    var edge = 1440
+    while edge > 0 {
+      try Task.checkCancellation()
+      let png = try autoreleasepool { () throws -> Data in
+        let options: [CFString: Any] = [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceThumbnailMaxPixelSize: edge,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+          CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete,
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(
+            data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { throw Failure.capture }
+        try Task.checkCancellation()
+        // Copy only pixels into a standard color space, never source properties or profiles.
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let output = NSMutableData()
+        guard let pixels = context.makeImage(),
+          let destination = CGImageDestinationCreateWithData(
+            output, "public.png" as CFString, 1, nil)
+        else { throw Failure.capture }
+        CGImageDestinationAddImage(destination, pixels, nil)
+        guard CGImageDestinationFinalize(destination) else { throw Failure.capture }
+        return output as Data
+      }
+      try Task.checkCancellation()
+      if png.count <= 4 * 1024 * 1024 { return png }
+      edge = edge * 4 / 5
+    }
+    throw Failure.capture
   }
 
   static func recognize(_ image: URL) async throws -> String {
@@ -42,10 +96,13 @@ import Vision
     return text
   }
 
-  private static func capture(to image: URL) async throws {
+  private static func capture(to image: URL, selectionOnly: Bool) async throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    process.arguments = ["-i", "-x", image.path]
+    process.arguments =
+      selectionOnly
+      ? ["-i", "-s", "-x", "-t", "png", image.path]
+      : ["-i", "-x", image.path]
     try Task.checkCancellation()
     try process.run()
     let deadline = ContinuousClock.now + .seconds(60)
