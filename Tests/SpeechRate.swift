@@ -31,6 +31,16 @@ import os
     voice.updateReply(active, text: "Unfinished", final: false, spoken: true)
     precondition(voice.state == "Mic off")
     voice.cancelReply()
+    var selections = 0
+    var choice = VoiceChoice()
+    let now = ContinuousClock.now
+    for offset in [0, 1, 59, 60] {
+      _ = choice.selected(at: now.advanced(by: .seconds(offset))) {
+        selections += 1
+        return []
+      }
+    }
+    precondition(selections == 2)
     let normal = voice.utterance("Normal")
     precondition(normal.rate == AVSpeechUtteranceDefaultSpeechRate)
     voice.speed = 0.75
