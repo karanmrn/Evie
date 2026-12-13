@@ -42,6 +42,12 @@ In **Ask now** and armed follow-ups, a partial question of at least five words c
 
 Self-contained arithmetic such as `What is 47 plus 36?`, proposed answers like `Grade the claim: 15 + 17 = 31`, and 24-hour clock sums like `14:35 plus 50 minutes` can be answered without waking the selected language model. This also works offline. Clock sums wrap at midnight; they do not schedule anything. The calculator accepts digits and a limited English grammar, not general word problems, dates or time zones. Unsupported questions still go to the selected model and can be wrong. Screen excerpts never trigger this shortcut.
 
+## Optional note suggestions
+
+In Settings, enable **Suggest notes for typed questions this session**. For example, type `When does the Aurora migration begin?`. If at least two specific words overlap, a **Related (N)** button replaces Notes. Open it to read up to three dated originals, or choose All notes to search normally. Only the count appears automatically. The model never receives the suggested notes; its answer is independent of them.
+
+This runs locally on a snapshot of the latest 250 notes, skipping oversized entries and some credential-like patterns (not a guarantee of secrecy). Refresh notes after external edits. It does not run for microphone turns, dictated drafts or screen excerpts. Closing the window, switching models or pressing Stop all turns it off.
+
 ## Finding older notes
 
 Try `recall yesterday`, `recall Atlas two days ago`, `recall last week`, or `recall Atlas last month`. Put dates last. These match local calendar periods, not rolling 24-hour windows. “Six months ago” still uses the approximate anniversary window.

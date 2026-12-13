@@ -389,6 +389,7 @@ func contextualNotes(_ question: String, notes: [Note]) -> [Note] {
 
   var result: [Note] = []
   for note in notes.prefix(250).sorted(by: { $0.date > $1.date }) {
+    if Task.isCancelled { return [] }
     // Screen the full returned note, never just a prefix that could hide sensitive material.
     guard fits(note.text, limit: 2_048) else { continue }
     let words = Set(recallWords(note.text))
