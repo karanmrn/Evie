@@ -136,13 +136,25 @@ import Speech
     guard generation == token + 1, enabled, let command, !command.isEmpty else { return }
     receive?(command)
   }
+
+  static func utterance(_ text: String) -> AVSpeechUtterance {
+    let line = AVSpeechUtterance(string: text)
+    let voices = AVSpeechSynthesisVoice.speechVoices().filter {
+      $0.gender == .female && $0.language.hasPrefix("en-")
+    }
+    line.voice =
+      voices.first { $0.name == "Samantha" && $0.language == "en-US" }
+      ?? voices.first { $0.language == "en-US" } ?? voices.first
+    return line
+  }
+
   func speak(_ text: String) {
     pause()
     // A cancelled permission request must not turn into a restart after playback.
     if !authorized { enabled = false }
     synth.stopSpeaking(at: .immediate)
     state = "Speaking · mic paused"
-    synth.speak(AVSpeechUtterance(string: text))
+    synth.speak(Self.utterance(text))
     let token = generation
     timer = Task {
       repeat {
