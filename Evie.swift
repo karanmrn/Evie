@@ -152,7 +152,10 @@ import SwiftUI
     }
   }
 
+  @Published private(set) var inputRevision = UUID()
+
   func interruptVoice(_ reason: VoiceInterruption) {
+    if reason == .microphoneChanged { inputRevision = UUID() }
     let pendingSpeech = job != nil && jobIsSpoken
     let voiceActive = voice.enabled || voice.dictating || voice.isSpeaking || pendingSpeech
     if pendingSpeech {
@@ -429,6 +432,19 @@ import SwiftUI
     review = false
     revealed = false
     reply = "Paused. Type any time."
+  }
+}
+
+// Query only the current system route. Never open a capture session just to
+// display its name, and never write the name to preferences or the vault.
+enum InputSource {
+  static func label(_ name: String?) -> String {
+    let text = name?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+    return text.isEmpty ? "Input unavailable" : text
+  }
+
+  static func current() async -> String {
+    label(try? AudioHardwareSystem.shared.defaultInputDevice?.name)
   }
 }
 

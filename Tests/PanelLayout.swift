@@ -6,6 +6,12 @@ import SwiftUI
     let root = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let c = Companion(
       vault: Vault(root: root), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    precondition(InputSource.label(nil) == "Input unavailable")
+    precondition(InputSource.label(" \n ") == "Input unavailable")
+    precondition(InputSource.label("  Synthetic USB\nMicrophone  ") == "Synthetic USB Microphone")
+    let original = c.inputRevision
+    c.interruptVoice(.microphoneChanged)
+    precondition(c.inputRevision != original && !c.voice.enabled)
     c.setup = false
     c.backend = "LM Studio · synthetic"
     func size() -> CGSize {
