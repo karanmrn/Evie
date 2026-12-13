@@ -10,21 +10,25 @@ import Speech
   private var generation = 0
   private var timer: Task<Void, Never>?
   private var turn: Task<Void, Never>?
-  private var armedUntil = Date.distantPast
+  private var authorized = false
+  private var followUpInProgress = false
   private var installed = false
   var receive: ((String) -> Void)?
 
   func stop(_ message: String = "Mic off") {
-    enabled = false
-    armedUntil = .distantPast
     pause()
+    authorized = false
+    enabled = false
     synth.stopSpeaking(at: .immediate)
     state = message
   }
   private func pause() {
     generation += 1
     timer?.cancel()
+    timer = nil
     turn?.cancel()
+    turn = nil
+    followUpInProgress = false
     engine.stop()
     if installed {
       engine.inputNode.removeTap(onBus: 0)
@@ -47,12 +51,14 @@ import Speech
         if token == generation { stop("Access denied · type instead") }
         return
       }
-      if token == generation { listen() }
+      guard token == generation, enabled else { return }
+      authorized = true
+      listen()
     }
   }
-  private func listen() {
+  private func listen(armed: Bool = false) {
     pause()
-    guard enabled else { return }
+    guard enabled, authorized else { return }
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")),
       recognizer.supportsOnDeviceRecognition, recognizer.isAvailable
     else {
@@ -61,6 +67,7 @@ import Speech
     }
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.requiresOnDeviceRecognition = true
+    request.shouldReportPartialResults = true
     request.contextualStrings = ["Evie", "Hey Evie"]
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
@@ -77,44 +84,62 @@ import Speech
       return
     }
     let token = generation
-    state =
-      armedUntil > Date() ? "Listening for your question…" : "Listening locally · say Hey Evie"
-    recognition = recognizer.recognitionTask(with: request) { result, error in
-      let phrase = result?.bestTranscription.formattedString
-      let failed = error != nil
-      let final = result?.isFinal == true
-      Task { @MainActor in
-        guard self.generation == token else { return }
-        if failed {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: armed ? .seconds(7) : .seconds(45))
+    recognizer.queue = .main
+    recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+      // Speech delivers these callbacks on the main operation queue. Handle them in order
+      // rather than scheduling a separate task for each transcription revision.
+      MainActor.assumeIsolated {
+        guard let self, self.generation == token, self.enabled else { return }
+        if error != nil {
           self.stop("Speech ended · tap to retry")
-          return
-        }
-        if let phrase, let command = address(phrase) ?? (self.armedUntil > Date() ? phrase : nil) {
-          self.turn?.cancel()
-          self.turn = Task {
-            if !final { try? await Task.sleep(for: .milliseconds(950)) }
-            guard !Task.isCancelled, self.generation == token else { return }
-            self.armedUntil = command.isEmpty ? Date().addingTimeInterval(7) : .distantPast
-            self.listen()
-            if !command.isEmpty { self.receive?(command) }
-          }
-        } else {
-          self.turn?.cancel()
-          self.turn = Task {
-            if !final { try? await Task.sleep(for: .milliseconds(1250)) }
-            if !Task.isCancelled && self.generation == token { self.listen() }
-          }
+        } else if let result {
+          self.updateTurn(
+            result.bestTranscription.formattedString, final: result.isFinal,
+            acceptsFollowUp: armed && clock.now < deadline, token: token)
         }
       }
     }
     timer = Task {
-      try? await Task.sleep(for: .seconds(armedUntil > Date() ? 7 : 45))
-      if !Task.isCancelled && generation == token { listen() }
+      try? await clock.sleep(until: deadline)
+      guard !Task.isCancelled, generation == token, turn == nil else { return }
+      listen()
     }
+    state = armed ? "Listening for your question…" : "Listening locally · say Hey Evie"
+  }
+
+  private func updateTurn(_ transcript: String, final: Bool, acceptsFollowUp: Bool, token: Int) {
+    let phrase = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+    if turn == nil, !phrase.isEmpty {
+      // The wake window applies to the start of the recognized phrase, not its final revision.
+      followUpInProgress = acceptsFollowUp
+    }
+    if phrase.isEmpty, turn == nil, !final { return }
+    let command = phrase.isEmpty ? nil : address(phrase) ?? (followUpInProgress ? phrase : nil)
+    turn?.cancel()
+    if final {
+      finishTurn(command, token: token)
+    } else {
+      // A pending turn owns rollover until it settles, even if the session timer fires.
+      turn = Task {
+        try? await Task.sleep(for: .milliseconds(command == nil ? 1250 : 950))
+        guard !Task.isCancelled else { return }
+        finishTurn(command, token: token)
+      }
+    }
+  }
+
+  private func finishTurn(_ command: String?, token: Int) {
+    guard generation == token, enabled else { return }
+    listen(armed: command == "")
+    guard generation == token + 1, enabled, let command, !command.isEmpty else { return }
+    receive?(command)
   }
   func speak(_ text: String) {
     pause()
-    armedUntil = .distantPast
+    // A cancelled permission request must not turn into a restart after playback.
+    if !authorized { enabled = false }
     synth.stopSpeaking(at: .immediate)
     state = "Speaking · mic paused"
     synth.speak(AVSpeechUtterance(string: text))
@@ -123,7 +148,8 @@ import Speech
       repeat {
         try? await Task.sleep(for: .milliseconds(350))
       } while !Task.isCancelled && synth.isSpeaking
-      if token == generation { if enabled { listen() } else { state = "Mic off" } }
+      guard !Task.isCancelled, token == generation else { return }
+      if enabled, authorized { listen() } else { state = "Mic off" }
     }
   }
 }
