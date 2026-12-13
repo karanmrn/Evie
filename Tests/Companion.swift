@@ -72,6 +72,25 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
       app.backend = LMStudio.prefix + "test"
       return app
     }
+    let separate = fresh()
+    separate.choose("test-ollama")
+    separate.submit("private typed context")
+    await separate.job?.value
+    separate.acceptDraft("dictated draft")
+    separate.submit(separate.input)
+    await separate.job?.value
+    precondition(inputs.last == "dictated draft", "draft inherited typed history")
+    separate.submit("next typed")
+    await separate.job?.value
+    precondition(inputs.last == "next typed", "typed turn inherited dictation")
+    separate.acceptDraft("7 + 11")
+    separate.submit(separate.input)
+    precondition(separate.reply.contains("18"))
+    separate.submit("after calculation")
+    await separate.job?.value
+    precondition(inputs.last == "after calculation")
+    separate.halt()
+    inputs.removeAll()
     let conversation = fresh()
     conversation.submit("not saved")
     await conversation.job?.value
