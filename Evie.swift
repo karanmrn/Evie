@@ -70,7 +70,8 @@ import SwiftUI
     guard !line.isEmpty else { return }
     let previousJob = job
     previousJob?.cancel()
-    if previousJob != nil {
+    // An ambient request must not inherit a private typed conversation.
+    if previousJob != nil || spoken {
       modelSession = nil
       modelConversation.clear()
     } else {
@@ -121,7 +122,13 @@ import SwiftUI
     guard let session = modelSession else { return }
     job = Task {
       defer {
-        if modelConversation.isCurrent(request.id) { job = nil }
+        if modelConversation.isCurrent(request.id) {
+          job = nil
+          if spoken {
+            modelSession = nil
+            modelConversation.clear()
+          }
+        }
       }
       do {
         let answer = try await session.respond(to: line).content
