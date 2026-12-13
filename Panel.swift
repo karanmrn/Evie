@@ -89,7 +89,15 @@ struct Panel: View {
         )
         .keyboardShortcut(canStopReply ? stopShortcut : nil)
         .accessibilityHint(canStopReply ? "Cancels the reply and leaves the microphone off." : "")
-        if voice.enabled {
+        if voice.enabled && canStopReply && !hasDraft {
+          Button {
+            c.interrupt()
+          } label: {
+            Label("Ask instead", systemImage: "mic.fill")
+              .frame(minWidth: 126, minHeight: 46).background(.white.opacity(0.09), in: Capsule())
+          }
+          .help("Stop and listen for a new question for seven seconds.")
+        } else if voice.enabled {
           Button {
             voice.stop()
           } label: {
