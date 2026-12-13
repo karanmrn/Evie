@@ -96,6 +96,8 @@ import Speech
   }
   private let engine = AVAudioEngine()
   private var recognition: SFSpeechRecognitionTask?
+  private var pendingStart: Task<Void, Never>?
+  private var nextStart = ContinuousClock.now
   private var generation = 0
   private var timer: Task<Void, Never>?
   private var turn: Task<Void, Never>?
@@ -109,13 +111,13 @@ import Speech
   @Published private(set) var caption = ""
   @Published private(set) var wakeCheck: String?
   private var checkTimeout: Task<Void, Never>?
-  func endCheck() {
+  func endCheck(restart: Bool = true) {
     if wakeCheck != nil {
       // Never deliver a partial diagnostic transcript after closing the check.
       turn?.cancel()
       turn = nil
       wakeCheck = nil
-      if enabled && authorized && recognition != nil { listen() }
+      if restart && enabled && authorized { listen() }
     }
     checkTimeout?.cancel()
     checkTimeout = nil
@@ -123,7 +125,7 @@ import Speech
   }
   func checkWake() {
     guard enabled, authorized else { return }
-    endCheck()
+    endCheck(restart: false)
     listen()
     guard enabled else { return }
     wakeCheck = "Say “Hey Evie”. Local transcript visible for 12 seconds."
@@ -134,7 +136,7 @@ import Speech
   }
   func askNow() {
     guard enabled, authorized else { return }
-    endCheck()
+    endCheck(restart: false)
     listen(armed: true)
   }
   var receive: ((String) -> Void)?
@@ -148,13 +150,22 @@ import Speech
     !isSpeaking && !dictating && state != "Requesting access…" && (!enabled || authorized)
   }
 
+  #if DRAFT_REPLAY
+    private(set) var replayRequest: SFSpeechAudioBufferRecognitionRequest?
+    func beginReplay(draft: Bool) {
+      enabled = true
+      authorized = true
+      listen(draft: draft)
+    }
+  #endif
+
   func dictate() {
     guard canDictate else { return }
     guard enabled else {
       start(draft: true)
       return
     }
-    endCheck()
+    endCheck(restart: false)
     listen(draft: true)
   }
 
@@ -186,7 +197,7 @@ import Speech
 
   func stop(_ message: String = "Mic off") {
     pause()
-    endCheck()
+    endCheck(restart: false)
     replyID = nil
     followUp = false
     focusHey = false
@@ -229,7 +240,12 @@ import Speech
       engine.inputNode.removeTap(onBus: 0)
       installed = false
     }
-    recognition?.cancel()
+    pendingStart?.cancel()
+    pendingStart = nil
+    if let recognition {
+      recognition.cancel()
+      nextStart = .now.advanced(by: .milliseconds(150))
+    }
     recognition = nil
   }
   func start(draft: Bool = false) {
@@ -273,65 +289,84 @@ import Speech
       request.contextualStrings = wakeHints(focused: focusHey)
     }
     request.shouldReportPartialResults = true
-    let input = engine.inputNode
-    let format = input.outputFormat(forBus: 0)
-    guard format.channelCount > 0, format.sampleRate > 0 else {
-      stop("No microphone")
-      return
-    }
     let token = generation
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-      request.append(buffer)
-      self?.meter(buffer, token: token)
-    }
-    installed = true
-    do { try engine.start() } catch {
-      stop("Microphone unavailable")
-      return
-    }
+    #if DRAFT_REPLAY
+      replayRequest = request
+    #else
+      let input = engine.inputNode
+      let format = input.outputFormat(forBus: 0)
+      guard format.channelCount > 0, format.sampleRate > 0 else {
+        stop("No microphone")
+        return
+      }
+      input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        request.append(buffer)
+        self?.meter(buffer, token: token)
+      }
+      installed = true
+      do { try engine.start() } catch {
+        stop("Microphone unavailable")
+        return
+      }
+    #endif
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: armed ? .seconds(7) : .seconds(45))
     recognizer.queue = .main
-    recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
-      // Speech delivers these callbacks on the main operation queue. Handle them in order
-      // rather than scheduling a separate task for each transcription revision.
-      MainActor.assumeIsolated {
-        guard let self, self.generation == token, self.enabled else { return }
-        if draft {
-          if let result {
-            let words = result.bestTranscription.formattedString
-            if !words.isEmpty {
-              self.draftText = words
-              self.caption = String(words.suffix(100))
+    func attach() {
+      recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+        // Speech delivers these callbacks on the main operation queue. Handle them in order
+        // rather than scheduling a separate task for each transcription revision.
+        MainActor.assumeIsolated {
+          guard let self, self.generation == token, self.enabled else { return }
+          if draft {
+            if let result {
+              let words = result.bestTranscription.formattedString
+              if !words.isEmpty {
+                self.draftText = words
+                self.caption = String(words.suffix(100))
+              }
             }
+            if error != nil || result?.isFinal == true { self.closeDraft() }
+            return
           }
-          if error != nil || result?.isFinal == true { self.closeDraft() }
-          return
-        }
-        if error != nil {
-          self.stop("Speech ended · tap to retry")
-        } else if let result {
-          let transcripts = result.transcriptions.prefix(3).map {
-            $0.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-          }
-          let match = wakeCommand(transcripts, previousGreeting: self.previousGreeting)
-          self.previousGreeting = match == ""
-          if self.wakeCheck != nil, let first = transcripts.first, !first.isEmpty {
-            if addressedToSiri(first) {
-              // Only adapt during an explicit test. Never reinterpret this turn.
-              self.focusHey = true
-              self.wakeCheck =
-                "Apple heard Siri. Next try focuses on “Hey Evie”. Or say “Hello Evie”."
-            } else {
-              self.wakeCheck =
-                (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
+          if error != nil {
+            self.stop("Speech ended · tap to retry")
+          } else if let result {
+            let transcripts = result.transcriptions.prefix(3).map {
+              $0.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
             }
+            let match = wakeCommand(transcripts, previousGreeting: self.previousGreeting)
+            self.previousGreeting = match == ""
+            if self.wakeCheck != nil, let first = transcripts.first, !first.isEmpty {
+              if addressedToSiri(first) {
+                // Only adapt during an explicit test. Never reinterpret this turn.
+                self.focusHey = true
+                self.wakeCheck =
+                  "Apple heard Siri. Next try focuses on “Hey Evie”. Or say “Hello Evie”."
+              } else {
+                self.wakeCheck =
+                  (match == nil ? "No match: " : "Matched: ") + String(first.prefix(64))
+              }
+            }
+            self.updateTurn(
+              result.bestTranscription.formattedString, match: match, final: result.isFinal,
+              acceptsFollowUp: armed && clock.now < deadline, token: token)
           }
-          self.updateTurn(
-            result.bestTranscription.formattedString, match: match, final: result.isFinal,
-            acceptsFollowUp: armed && clock.now < deadline, token: token)
         }
       }
+    }
+    // Keep capturing immediately. Apple can return an empty draft when a new
+    // task attaches in the same turn as cancellation of the previous one.
+    if clock.now < nextStart {
+      let earliest = nextStart
+      pendingStart = Task {
+        try? await clock.sleep(until: earliest)
+        guard !Task.isCancelled, generation == token, enabled, authorized else { return }
+        pendingStart = nil
+        attach()
+      }
+    } else {
+      attach()
     }
     if draft {
       state = "Dictating · tap Finish"
