@@ -108,6 +108,33 @@ final class MemoryDefaults: UserDefaults, @unchecked Sendable {
     await chat.job?.value
     precondition(prompts.last == "typed after speech")
     chat.halt()
+    let question = "When does the Aurora migration begin?"
+    let secret = "Aurora migration starts Monday."
+    chat.submit("remember " + secret)
+    chat.submit(question)
+    await chat.job?.value
+    precondition(chat.questionMatches.isEmpty && !chat.suggestNotes)
+    chat.suggestNotes = true
+    chat.submit(question)
+    await chat.job?.value
+    await chat.matchTask?.value
+    precondition(!chat.revealed && chat.questionMatches.map(\.text) == [secret])
+    precondition(!prompts.last!.contains(secret))
+    chat.acceptDraft(question)
+    chat.submit(chat.input)
+    await chat.job?.value
+    await chat.matchTask?.value
+    precondition(chat.questionMatches.isEmpty)
+    chat.submit(question, isolated: true)
+    await chat.job?.value
+    precondition(chat.questionMatches.isEmpty && chat.matchTask == nil)
+    chat.voice.enabled = true
+    chat.submit(question, spoken: true)
+    await chat.job?.value
+    precondition(chat.questionMatches.isEmpty && chat.matchTask == nil)
+    chat.submit(question)
+    chat.halt()
+    precondition(!chat.suggestNotes && chat.questionMatches.isEmpty)
     var resumeAnswer: CheckedContinuation<Void, Never>?
     let delayed = Companion(
       vault: Vault(root: root), defaults: defaults,

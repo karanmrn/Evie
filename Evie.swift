@@ -10,13 +10,47 @@ import SwiftUI
     @MainActor (String, String, @MainActor (String) -> Void) async throws -> String
   private let askLocal: LocalAnswer
   @Published var reply = "What do you want to pick up again?"
-  @Published var input = ""
+  private var dictatedDraft = false
+  @Published var input = "" {
+    didSet { if input.isEmpty { dictatedDraft = false } }
+  }
   @Published var topic = ""
   @Published var revealed = false
+  @Published var suggestNotes = false {
+    didSet { if !suggestNotes { clearMatches() } }
+  }
+  @Published private(set) var questionMatches: [Note] = []
+  private(set) var matchTask: Task<Void, Never>?
+
+  func clearMatches(showAll: Bool = false) {
+    matchTask?.cancel()
+    matchTask = nil
+    if !questionMatches.isEmpty {
+      if !showAll { revealed = false }
+      questionMatches = []
+    }
+  }
+
+  @concurrent private static func candidates(_ question: String, _ notes: [Note]) async -> [Note] {
+    contextualNotes(question, notes: notes)
+  }
+
+  private func suggest(_ question: String) {
+    guard suggestNotes, !revealed, !notes.isEmpty, question.last == "?" else { return }
+    let snapshot = Array(notes.prefix(250))
+    matchTask = Task { [weak self] in
+      let candidates = await Self.candidates(question, snapshot)
+      guard !Task.isCancelled, let self else { return }
+      self.matchTask = nil
+      guard self.suggestNotes, !self.revealed, !candidates.isEmpty else { return }
+      self.questionMatches = candidates
+    }
+  }
   @Published var notes = [Note]() {
     didSet {
       lastSearch = nil
       tokenIndex.prune(notes)
+      clearMatches()
     }
   }
   // The panel redraws for streaming text and edits unrelated to search. Retain
@@ -179,6 +213,7 @@ import SwiftUI
   func acceptDraft(_ text: String) {
     guard input.isEmpty, !review, !scanning, screenText.isEmpty, job == nil else { return }
     input = text
+    dictatedDraft = true
     reply = "Review the words below. Edit them before sending."
   }
   private var typedExchange: RecentExchange?
@@ -272,6 +307,8 @@ import SwiftUI
     else { return }
     let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !line.isEmpty else { return }
+    let eligibleForMatches = !spoken && !isolated && !dictatedDraft
+    clearMatches()
     let previousJob = job
     let context = spoken ? continuation : typedExchange
     typedExchange = nil
@@ -329,6 +366,7 @@ import SwiftUI
       reply = matchingNotes.isEmpty ? "No exact match." : "Saved notes · newest first"
       return
     }
+    if eligibleForMatches { suggest(line) }
     let prompt =
       isolated || previousJob != nil ? line : (context?.prompt(line, model: backend) ?? line)
     jobIsSpoken = spoken
@@ -419,6 +457,7 @@ import SwiftUI
     }
   }
   func halt() {
+    suggestNotes = false
     tokenIndex = ExactIndex()
     lastSearch = nil
     typedExchange = nil

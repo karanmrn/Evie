@@ -335,6 +335,8 @@ struct Panel: View {
         Toggle(
           "App reminders · use active app ID",
           isOn: Binding(get: { c.watching }, set: { c.watch($0) }))
+        Toggle("Suggest notes for typed questions this session", isOn: $c.suggestNotes)
+          .help("Only a count appears. Notes stay on this Mac and are not sent to the model.")
         if c.reply != "What do you want to pick up again?" {
           Text(c.reply).font(.callout).lineLimit(3)
         }
@@ -435,15 +437,28 @@ struct Panel: View {
             Button {
               c.revealed.toggle()
             } label: {
-              Label(c.revealed ? "Hide notes" : "Notes", systemImage: "note.text")
-                .contentShape(Rectangle())
+              Label(
+                c.revealed
+                  ? "Hide notes"
+                  : (c.questionMatches.isEmpty ? "Notes" : "Related (\(c.questionMatches.count))"),
+                systemImage: "note.text"
+              )
+              .contentShape(Rectangle())
             }
           }.buttonStyle(.plain).foregroundStyle(peach)
           if c.revealed {
-            TextField("Search notes", text: $c.topic)
+            if c.questionMatches.isEmpty {
+              TextField("Search notes", text: $c.topic)
+            } else {
+              HStack {
+                Text("Related notes · Not sent to the model").font(.callout)
+                Spacer()
+                Button("All notes") { c.clearMatches(showAll: true) }
+              }
+            }
             ScrollView {
               LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(c.matchingNotes) { n in
+                ForEach(c.questionMatches.isEmpty ? c.matchingNotes : c.questionMatches) { n in
                   HStack {
                     Button(n.date.formatted()) { NSWorkspace.shared.open(c.vault.path(n.id)) }
                       .buttonStyle(.link)
@@ -485,6 +500,7 @@ struct Panel: View {
       if voice.dictating { voice.stop() }
       voice.endCheck()
       c.revealed = false
+      c.suggestNotes = false
       if !c.scanning && c.screenText.isEmpty { c.reply = "What do you want to pick up again?" }
     }
     .alert(

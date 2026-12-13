@@ -10,6 +10,8 @@ test:
 	mkdir -p .build
 	swiftc Core.swift ModelState.swift Tests/main.swift -o .build/tests
 	.build/tests
+	swiftc -O Core.swift Tests/ContextNotes.swift -o .build/context-tests
+	.build/context-tests
 	swiftc LocalCalculation.swift Tests/Calculation.swift -o .build/calculation-tests
 	.build/calculation-tests
 	swiftc Core.swift Tests/Sentence.swift -o .build/sentences
