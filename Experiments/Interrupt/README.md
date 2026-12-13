@@ -1,5 +1,22 @@
 # Synthetic spoken interruption experiment
 
+## Spoken cancellation replay (macOS)
+
+Run `bash Experiments/Interrupt/transcript.sh` on a Mac with Samantha, Karen and Daniel installed and en-US on-device recognition available. This manual experiment writes synthesized AIFFs in a disposable directory, requests only local file transcription, and removes the directory on exit. It does not use the microphone, play sound or stop a running reply. Incomplete recognitions are reported separately and fail the run. No speaker attribution is available.
+
+Compare three cancellation heuristics on the same transcript stream. The two-word policy borrows the idea of a minimum word count from [Dograh](../../research/starred.md); this does not reproduce its playback or timing logic. Immediate accepts an exact command at any revision; exactFinal waits for the final transcript. Decisions latch because a false stop cannot be undone. This tests explicit cancellation, **not** whether a user wants the floor for a different question.
+
+Two complete runs on the same generated phrases gave identical totals per run:
+
+- Two words: 6/12 intended stops, 18/18 unwanted stops on longer phrases.
+- Immediate: 12/12 intended, 10/18 unwanted. A partial “stop” can become “stop by the store”.
+- Exact final: 12/12 intended, 0/18 unwanted on these phrases.
+- Ambiguity control: the same “stop” synthesized again but labeled as coming from another source. Both exact policies accepted 3/3. These are not physical echo tests.
+
+Do not enable hands-free interruption from these results. The fixture vocabulary matches the grammar by design. File transcription does not measure live latency or model changing speaker paths. Test simultaneous playback, room noise, unrelated speakers and missed short commands before considering it.
+
+## Numeric echo simulation
+
 This is an offline signal-processing experiment, not an Evie feature. It uses only generated numeric samples in memory. It does not use the microphone, play sound, load audio files, access the network, or change the app's half-duplex playback behavior.
 
 From the repository root (Python standard library only):
