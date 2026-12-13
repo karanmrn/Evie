@@ -37,8 +37,9 @@ enum LMStudio {
     let input: String
     let reasoning: String?
     let store = false
+    let stream = true
     enum CodingKeys: String, CodingKey {
-      case model, input, reasoning, store
+      case model, input, reasoning, store, stream
       case maxOutputTokens = "max_output_tokens"
       case systemPrompt = "system_prompt"
     }
@@ -71,7 +72,26 @@ enum LMStudio {
   static func catalog() async throws -> Catalog {
     try await send(URLRequest(url: URL(string: "http://127.0.0.1:1234/api/v1/models")!), timeout: 5)
   }
-  static func ask(_ line: String, model: String) async throws -> String {
+  static func event(_ line: String) throws -> LocalHTTP.Event {
+    struct Event: Decodable {
+      let type: String
+      let content: String?
+      let result: Reply?
+    }
+    guard line.hasPrefix("data:") else { return .skip }
+    let item = try JSONDecoder().decode(Event.self, from: Data(line.dropFirst(5).utf8))
+    switch item.type {
+    case "message.delta": return .append(item.content ?? "")
+    case "chat.end":
+      guard let text = item.result?.text, !text.isEmpty else { throw Problem.empty }
+      return .finish(text)
+    case "error", "chat.error": throw Problem.unavailable
+    default: return .skip
+    }
+  }
+  static func ask(_ line: String, model: String, onText: @MainActor (String) -> Void = { _ in })
+    async throws -> String
+  {
     let list = try await catalog()
     guard let entry = list.available.first(where: { $0.key == model }) else {
       throw Problem.missing
@@ -82,8 +102,10 @@ enum LMStudio {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try JSONEncoder().encode(
       Prompt(model: model, input: line, reasoning: entry.reasoning))
-    let reply: Reply = try await send(request, timeout: 120)
-    guard !reply.text.isEmpty else { throw Problem.empty }
-    return reply.text
+    do {
+      return try await LocalHTTP.stream(request, timeout: 120, parse: event, onText: onText)
+    } catch LocalHTTP.Failure.httpStatus(let status) {
+      throw Problem.server(status)
+    } catch is LocalHTTP.Failure { throw Problem.unavailable }
   }
 }
